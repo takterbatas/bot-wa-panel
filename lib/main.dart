@@ -1098,6 +1098,14 @@ class _PromptPageState extends State<PromptPage> {
 
   Future<void> _simpan() async {
     if (_menyimpan) return;
+    if (_baseUrl.text.trim().isEmpty) {
+      tampilPesan(context, 'Base URL provider AI belum diisi');
+      return;
+    }
+    if (_modelCtrl.text.trim().isEmpty) {
+      tampilPesan(context, 'Model AI belum diisi');
+      return;
+    }
     setState(() => _menyimpan = true);
     try {
       await Api.put('/prompt', {'text': _controller.text});
@@ -1848,18 +1856,47 @@ class PengaturanPage extends StatefulWidget {
 
 class _PengaturanPageState extends State<PengaturanPage> {
   final TextEditingController _apiKey = TextEditingController();
+  final TextEditingController _baseUrl = TextEditingController();
+  final TextEditingController _modelCtrl = TextEditingController();
   final TextEditingController _nomor = TextEditingController();
   final TextEditingController _server = TextEditingController();
   final TextEditingController _maxToken = TextEditingController();
 
-  static const List<String> _modelTersedia = [
-    'google/gemini-2.5-flash-lite',
-    'google/gemini-2.5-flash',
-    'deepseek/deepseek-v3.1',
-    'deepseek/deepseek-v3.2-thinking',
-  ];
+  // Provider AI: nilai, label, base URL bawaan, contoh model.
+  static const Map<String, Map<String, String>> _providerTersedia = {
+    'gemini': {
+      'label': 'Google Gemini (gratis)',
+      'baseUrl': 'https://generativelanguage.googleapis.com/v1beta/openai',
+      'model': 'gemini-2.5-flash-lite',
+    },
+    'vercel': {
+      'label': 'Vercel AI Gateway',
+      'baseUrl': 'https://ai-gateway.vercel.sh/v1',
+      'model': 'google/gemini-2.5-flash-lite',
+    },
+    'openai': {
+      'label': 'OpenAI',
+      'baseUrl': 'https://api.openai.com/v1',
+      'model': 'gpt-4o-mini',
+    },
+    'openrouter': {
+      'label': 'OpenRouter',
+      'baseUrl': 'https://openrouter.ai/api/v1',
+      'model': 'google/gemini-2.5-flash-lite',
+    },
+    'deepseek': {
+      'label': 'DeepSeek',
+      'baseUrl': 'https://api.deepseek.com',
+      'model': 'deepseek-chat',
+    },
+    'custom': {
+      'label': 'Custom (OpenAI-compatible)',
+      'baseUrl': '',
+      'model': '',
+    },
+  };
 
-  String _model = _modelTersedia.first;
+  String _provider = 'vercel';
   bool _ragMode = false;
   bool _hasApiKey = false;
   bool _lihatApiKey = false;
@@ -1877,6 +1914,8 @@ class _PengaturanPageState extends State<PengaturanPage> {
   @override
   void dispose() {
     _apiKey.dispose();
+    _baseUrl.dispose();
+    _modelCtrl.dispose();
     _nomor.dispose();
     _server.dispose();
     _maxToken.dispose();
@@ -1892,7 +1931,14 @@ class _PengaturanPageState extends State<PengaturanPage> {
       final data = await Api.get('/settings');
       if (!mounted) return;
       setState(() {
-        _model = (data['model'] ?? _modelTersedia.first).toString();
+        _provider = (data['provider'] ?? 'vercel').toString();
+        if (!_providerTersedia.containsKey(_provider)) _provider = 'custom';
+        _baseUrl.text = (data['baseUrl'] ??
+                _providerTersedia[_provider]!['baseUrl']!)
+            .toString();
+        _modelCtrl.text = (data['model'] ??
+                _providerTersedia[_provider]!['model']!)
+            .toString();
         _nomor.text = (data['waNumber'] ?? '').toString();
         _hasApiKey = data['hasApiKey'] == true;
         _ragMode = data['ragMode'] == true;
@@ -1926,7 +1972,9 @@ class _PengaturanPageState extends State<PengaturanPage> {
       await Api.simpanAlamat(alamat.isEmpty ? alamatDefault : alamat);
       _server.text = Api.baseUrl;
       final body = <String, dynamic>{
-        'model': _model,
+        'provider': _provider,
+        'baseUrl': _baseUrl.text.trim(),
+        'model': _modelCtrl.text.trim(),
         'waNumber': _nomor.text.replaceAll(RegExp(r'\D'), ''),
         'ragMode': _ragMode,
         'maxTokens': maxToken,
@@ -1990,7 +2038,6 @@ class _PengaturanPageState extends State<PengaturanPage> {
 
   @override
   Widget build(BuildContext context) {
-    final modelItems = <String>{..._modelTersedia, _model}.toList();
     return Scaffold(
       appBar: appBarHijau('Pengaturan'),
       body: _memuat
@@ -2003,6 +2050,55 @@ class _PengaturanPageState extends State<PengaturanPage> {
                   KartuError(pesan: _error!, onCobaLagi: _muat),
                 ],
                 _judulBagian(Icons.auto_awesome, 'API & Model AI'),
+                _barisField(
+                  'Provider AI',
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('provider-$_provider'),
+                    initialValue: _provider,
+                    isExpanded: true,
+                    items: _providerTersedia.entries
+                        .map(
+                          (e) => DropdownMenuItem<String>(
+                            value: e.key,
+                            child: Text(
+                              e.value['label']!,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (nilai) {
+                      if (nilai == null) return;
+                      setState(() {
+                        _provider = nilai;
+                        _baseUrl.text =
+                            _providerTersedia[nilai]!['baseUrl']!;
+                        _modelCtrl.text =
+                            _providerTersedia[nilai]!['model']!;
+                      });
+                    },
+                  ),
+                ),
+                if (_provider == 'gemini')
+                  const Padding(
+                    padding: EdgeInsets.only(left: 104, bottom: 4),
+                    child: Text(
+                      'Kunci gratis tanpa kartu kredit: buka '
+                      'aistudio.google.com > Get API key, lalu tempel '
+                      'kuncinya di kolom API Key.',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                _barisField(
+                  'Base URL',
+                  TextField(
+                    controller: _baseUrl,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      hintText: 'https://...',
+                    ),
+                  ),
+                ),
                 _barisField(
                   'API Key',
                   TextField(
@@ -2027,23 +2123,15 @@ class _PengaturanPageState extends State<PengaturanPage> {
                 ),
                 _barisField(
                   'Model AI',
-                  DropdownButtonFormField<String>(
-                    initialValue: _model,
-                    isExpanded: true,
-                    items: modelItems
-                        .map(
-                          (m) => DropdownMenuItem<String>(
-                            value: m,
-                            child: Text(
-                              m,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (nilai) {
-                      if (nilai != null) setState(() => _model = nilai);
-                    },
+                  TextField(
+                    controller: _modelCtrl,
+                    decoration: InputDecoration(
+                      hintText:
+                          _providerTersedia[_provider]!['model']!.isEmpty
+                              ? 'Nama model'
+                              : _providerTersedia[_provider]!['model'],
+                      helperText: 'Bebas diisi sesuai model provider.',
+                    ),
                   ),
                 ),
                 _judulBagian(Icons.chat, 'WhatsApp'),
