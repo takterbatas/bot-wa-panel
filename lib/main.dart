@@ -1098,14 +1098,6 @@ class _PromptPageState extends State<PromptPage> {
 
   Future<void> _simpan() async {
     if (_menyimpan) return;
-    if (_baseUrl.text.trim().isEmpty) {
-      tampilPesan(context, 'Base URL provider AI belum diisi');
-      return;
-    }
-    if (_modelCtrl.text.trim().isEmpty) {
-      tampilPesan(context, 'Model AI belum diisi');
-      return;
-    }
     setState(() => _menyimpan = true);
     try {
       await Api.put('/prompt', {'text': _controller.text});
@@ -1955,6 +1947,14 @@ class _PengaturanPageState extends State<PengaturanPage> {
 
   Future<void> _simpan() async {
     if (_menyimpan) return;
+    if (_baseUrl.text.trim().isEmpty) {
+      tampilPesan(context, 'Base URL provider AI belum diisi');
+      return;
+    }
+    if (_modelCtrl.text.trim().isEmpty) {
+      tampilPesan(context, 'Model AI belum diisi');
+      return;
+    }
     final alamat = _server.text.trim();
     if (alamat.isNotEmpty &&
         !alamat.startsWith('http://') &&
