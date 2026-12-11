@@ -27,26 +27,41 @@ jobs:
       - name: Generate folder Android
         run: flutter create --platforms=android --project-name bot_wa_panel .
 
-      - name: Atur AndroidManifest (label, izin INTERNET, cleartext localhost)
+      - name: Atur AndroidManifest (label, izin INTERNET + kontak, cleartext localhost)
         run: |
           python3 - <<'PY'
           import re
           path = "android/app/src/main/AndroidManifest.xml"
           with open(path, encoding="utf-8") as f:
               xml = f.read()
+
+          # Nama aplikasi yang tampil di launcher
           xml = re.sub(r'android:label="[^"]*"', 'android:label="Bot WA Panel"', xml, count=1)
+
+          # Izin INTERNET (untuk menghubungi Bot Manager di localhost)
           if "android.permission.INTERNET" not in xml:
               xml = xml.replace(
                   "<application",
                   '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
                   1,
               )
+
+          # Izin membaca kontak HP untuk impor penerima blast
+          if "android.permission.READ_CONTACTS" not in xml:
+              xml = xml.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.READ_CONTACTS"/>\n    <application',
+                  1,
+              )
+
+          # Izinkan HTTP biasa ke 127.0.0.1 (Bot Manager lokal)
           if "usesCleartextTraffic" not in xml:
               xml = xml.replace(
                   "<application",
                   '<application android:usesCleartextTraffic="true"',
                   1,
               )
+
           with open(path, "w", encoding="utf-8") as f:
               f.write(xml)
           print("AndroidManifest OK")
