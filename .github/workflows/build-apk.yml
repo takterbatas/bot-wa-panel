@@ -52,6 +52,49 @@ jobs:
           print("AndroidManifest OK")
           PY
 
+      - name: Pasang kunci tanda tangan tetap
+        run: |
+          base64 -d signing/debug.keystore.b64 > android/debug.keystore
+          cat > android/key.properties <<'EOF'
+          storePassword=android
+          keyPassword=android
+          keyAlias=androiddebugkey
+          storeFile=../debug.keystore
+          EOF
+          python3 - <<'PY'
+          path = "android/app/build.gradle.kts"
+          with open(path, encoding="utf-8") as f:
+              gradle = f.read()
+          kepala = """import java.io.FileInputStream
+          import java.util.Properties
+
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+          }
+
+          """
+          if "keystoreProperties" not in gradle:
+              gradle = kepala + gradle
+          blok = """    signingConfigs {
+              create("fixed") {
+                  keyAlias = keystoreProperties["keyAlias"] as String
+                  keyPassword = keystoreProperties["keyPassword"] as String
+                  storeFile = file(keystoreProperties["storeFile"] as String)
+                  storePassword = keystoreProperties["storePassword"] as String
+              }
+          }
+
+          """
+          if 'create("fixed")' not in gradle:
+              gradle = gradle.replace("    buildTypes {", blok + "    buildTypes {", 1)
+          gradle = gradle.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("fixed")')
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(gradle)
+          print("Signing tetap OK")
+          PY
+
       - name: Ambil dependencies
         run: flutter pub get
 
