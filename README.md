@@ -133,3 +133,5 @@ bila nanti signing diganti ke keystore tetap, APK versi baru mungkin
 harus di-uninstall dulu sekali sebelum bisa menimpa versi ini.
 Data bot (prompt, knowledge base, sesi WhatsApp) tersimpan di Termux,
 bukan di APK, jadi uninstall APK tidak menghapus data bot.
+
+<!-- build ulang v1.9.0 sesudah rate limit Maven -->
