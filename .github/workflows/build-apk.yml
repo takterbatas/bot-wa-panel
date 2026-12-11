@@ -54,6 +54,14 @@ jobs:
                   1,
               )
 
+          # Izin notifikasi Android 13+ (peringatan bot terputus dll.)
+          if "android.permission.POST_NOTIFICATIONS" not in xml:
+              xml = xml.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application',
+                  1,
+              )
+
           # Izinkan HTTP biasa ke 127.0.0.1 (Bot Manager lokal)
           if "usesCleartextTraffic" not in xml:
               xml = xml.replace(
