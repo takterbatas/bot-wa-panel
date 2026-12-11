@@ -1,0 +1,65 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate folder Android
+        run: flutter create --platforms=android --project-name bot_wa_panel .
+
+      - name: Atur AndroidManifest (label, izin INTERNET, cleartext localhost)
+        run: |
+          python3 - <<'PY'
+          import re
+          path = "android/app/src/main/AndroidManifest.xml"
+          with open(path, encoding="utf-8") as f:
+              xml = f.read()
+          xml = re.sub(r'android:label="[^"]*"', 'android:label="Bot WA Panel"', xml, count=1)
+          if "android.permission.INTERNET" not in xml:
+              xml = xml.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
+                  1,
+              )
+          if "usesCleartextTraffic" not in xml:
+              xml = xml.replace(
+                  "<application",
+                  '<application android:usesCleartextTraffic="true"',
+                  1,
+              )
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(xml)
+          print("AndroidManifest OK")
+          PY
+
+      - name: Ambil dependencies
+        run: flutter pub get
+
+      - name: Build APK release
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bot-wa-panel-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
