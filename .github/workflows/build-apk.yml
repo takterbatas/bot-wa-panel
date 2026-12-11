@@ -113,6 +113,11 @@ jobs:
           if 'create("fixed")' not in gradle:
               gradle = gradle.replace("    buildTypes {", blok + "    buildTypes {", 1)
           gradle = gradle.replace('signingConfigs.getByName("debug")', 'signingConfigs.getByName("fixed")')
+          # Core library desugaring untuk flutter_local_notifications
+          if "isCoreLibraryDesugaringEnabled" not in gradle:
+              gradle = gradle.replace("    compileOptions {", "    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+          if "desugar_jdk_libs" not in gradle:
+              gradle += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
           with open(path, "w", encoding="utf-8") as f:
               f.write(gradle)
           print("Signing tetap OK")
