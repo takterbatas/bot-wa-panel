@@ -260,14 +260,12 @@ class BotWaPanelApp extends StatelessWidget {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 64,
+        height: 60,
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        labelTextStyle: WidgetStateProperty.all(
-          const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-        ),
-        iconTheme: WidgetStateProperty.all(const IconThemeData(size: 22)),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+        iconTheme: WidgetStateProperty.all(const IconThemeData(size: 24)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -377,27 +375,31 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        height: 64,
+        height: 60,
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined, size: 22),
-            selectedIcon: Icon(Icons.home, size: 22),
+            icon: Icon(Icons.home_outlined, size: 24),
+            selectedIcon: Icon(Icons.home, size: 24),
             label: 'Beranda',
+            tooltip: 'Beranda',
           ),
           NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline, size: 22),
-            selectedIcon: Icon(Icons.chat_bubble, size: 22),
+            icon: Icon(Icons.chat_bubble_outline, size: 24),
+            selectedIcon: Icon(Icons.chat_bubble, size: 24),
             label: 'Log',
+            tooltip: 'Log',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined, size: 22),
-            selectedIcon: Icon(Icons.settings, size: 22),
+            icon: Icon(Icons.settings_outlined, size: 24),
+            selectedIcon: Icon(Icons.settings, size: 24),
             label: 'Pengaturan',
+            tooltip: 'Pengaturan',
           ),
         ],
       ),
@@ -541,19 +543,19 @@ class _BerandaPageState extends State<BerandaPage> {
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
               child: Row(
                 children: [
                   Container(
-                    width: 52,
-                    height: 52,
+                    width: 44,
+                    height: 44,
                     decoration: const BoxDecoration(
                       color: Colors.white,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
                       Icons.smart_toy,
-                      size: 30,
+                      size: 26,
                       color: hijauGelap,
                     ),
                   ),
@@ -566,14 +568,14 @@ class _BerandaPageState extends State<BerandaPage> {
                           'AI WhatsApp Bot Manager',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 20,
+                            fontSize: 18,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                         SizedBox(height: 2),
                         Text(
                           'Satu Mesin, Banyak Kemungkinan',
-                          style: TextStyle(color: Colors.white, fontSize: 13),
+                          style: TextStyle(color: Colors.white, fontSize: 12),
                         ),
                       ],
                     ),
@@ -584,7 +586,7 @@ class _BerandaPageState extends State<BerandaPage> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
           child: Column(
             children: [
               if (_error != null && status == null) ...[
@@ -595,18 +597,18 @@ class _BerandaPageState extends State<BerandaPage> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 9,
+                    vertical: 7,
                   ),
                   child: Row(
                     children: [
                       CircleAvatar(
-                        radius: 20,
+                        radius: 18,
                         backgroundColor:
                             aktif ? hijauTerang : Colors.grey.shade400,
                         child: Icon(
                           aktif ? Icons.check : Icons.power_settings_new,
                           color: Colors.white,
-                          size: 23,
+                          size: 21,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -617,7 +619,7 @@ class _BerandaPageState extends State<BerandaPage> {
                             Text(
                               aktif ? 'Bot Aktif' : 'Bot Tidak Aktif',
                               style: const TextStyle(
-                                fontSize: 15,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -627,7 +629,7 @@ class _BerandaPageState extends State<BerandaPage> {
                                   : 'Belum terhubung ke WhatsApp',
                               style: TextStyle(
                                 color: Colors.grey.shade700,
-                                fontSize: 12.5,
+                                fontSize: 12,
                               ),
                             ),
                           ],
@@ -641,21 +643,20 @@ class _BerandaPageState extends State<BerandaPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               GridView.count(
-                crossAxisCount: 2,
+                crossAxisCount: 3,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 1.45,
+                mainAxisSpacing: 7,
+                crossAxisSpacing: 7,
+                childAspectRatio: 1.08,
                 children: [
                   _MenuKartu(
                     ikon: Icons.smart_toy,
                     warna: const Color(0xFF1565C0),
                     latar: const Color(0xFFE3F0FC),
                     judul: 'Bot',
-                    subjudul: 'Status & Kontrol',
                     onTap: () => _buka(const BotPage()),
                   ),
                   _MenuKartu(
@@ -663,7 +664,6 @@ class _BerandaPageState extends State<BerandaPage> {
                     warna: const Color(0xFF1976D2),
                     latar: const Color(0xFFE3F0FC),
                     judul: 'Prompt',
-                    subjudul: 'Instruksi AI',
                     onTap: () => _buka(const PromptPage()),
                   ),
                   _MenuKartu(
@@ -671,7 +671,6 @@ class _BerandaPageState extends State<BerandaPage> {
                     warna: const Color(0xFF7B1FA2),
                     latar: const Color(0xFFF3E8FA),
                     judul: 'Knowledge Base',
-                    subjudul: 'Sumber Pengetahuan',
                     onTap: () => _buka(const KnowledgePage()),
                   ),
                   _MenuKartu(
@@ -679,7 +678,6 @@ class _BerandaPageState extends State<BerandaPage> {
                     warna: hijauGelap,
                     latar: const Color(0xFFE2F4E6),
                     judul: 'Log',
-                    subjudul: 'Riwayat Chat',
                     onTap: () => _buka(const LogPage(tampilKembali: true)),
                   ),
                   _MenuKartu(
@@ -687,33 +685,29 @@ class _BerandaPageState extends State<BerandaPage> {
                     warna: const Color(0xFFE65100),
                     latar: const Color(0xFFFFF0E0),
                     judul: 'Blast & Jadwal',
-                    subjudul: 'Kirim & Penjadwalan',
                     onTap: () => _buka(const BlastJadwalPage()),
-                  ),
-                  _MenuKartu(
-                    ikon: Icons.settings,
-                    warna: const Color(0xFF546E7A),
-                    latar: const Color(0xFFEAF1F8),
-                    judul: 'Pengaturan',
-                    subjudul: 'API & Konfigurasi',
-                    onTap: () =>
-                        _buka(const PengaturanPage(tampilKembali: true)),
-                  ),
-                  _MenuKartu(
-                    ikon: Icons.menu_book,
-                    warna: const Color(0xFF00695C),
-                    latar: const Color(0xFFE0F2F1),
-                    judul: 'Panduan Instalasi',
-                    subjudul: 'Langkah demi Langkah',
-                    onTap: () => _buka(const PanduanPage()),
                   ),
                   _MenuKartu(
                     ikon: Icons.list_alt,
                     warna: const Color(0xFF6A1B9A),
                     latar: const Color(0xFFF3E5F5),
                     judul: 'Menu & Kata Kunci',
-                    subjudul: 'Jawaban Tanpa AI',
                     onTap: () => _buka(const MenuKataKunciPage()),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.menu_book,
+                    warna: const Color(0xFF00695C),
+                    latar: const Color(0xFFE0F2F1),
+                    judul: 'Panduan Instalasi',
+                    onTap: () => _buka(const PanduanPage()),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.settings,
+                    warna: const Color(0xFF546E7A),
+                    latar: const Color(0xFFEAF1F8),
+                    judul: 'Pengaturan',
+                    onTap: () =>
+                        _buka(const PengaturanPage(tampilKembali: true)),
                   ),
                 ],
               ),
@@ -730,7 +724,6 @@ class _MenuKartu extends StatelessWidget {
   final Color warna;
   final Color latar;
   final String judul;
-  final String subjudul;
   final VoidCallback onTap;
 
   const _MenuKartu({
@@ -738,7 +731,6 @@ class _MenuKartu extends StatelessWidget {
     required this.warna,
     required this.latar,
     required this.judul,
-    required this.subjudul,
     required this.onTap,
   });
 
@@ -746,29 +738,29 @@ class _MenuKartu extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       color: latar,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(ikon, size: 28, color: warna),
-              const SizedBox(height: 5),
+              const SizedBox(height: 4),
               Text(
                 judul,
                 textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 14.5,
+                  color: Color(0xFF1A1A1A),
+                  fontSize: 12,
+                  height: 1.1,
                   fontWeight: FontWeight.w700,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subjudul,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade800, fontSize: 11.5),
               ),
             ],
           ),

@@ -14,7 +14,7 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.5.0)
+## Halaman (v1.5.1)
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 

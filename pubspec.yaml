@@ -1,7 +1,7 @@
 name: bot_wa_panel
 description: "Panel kontrol Bot WhatsApp: prompt dan knowledge base bebas diubah, mesin bot berjalan di Termux."
 publish_to: "none"
-version: 1.5.0+7
+version: 1.5.1+8
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
