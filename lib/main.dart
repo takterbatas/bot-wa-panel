@@ -253,7 +253,6 @@ class BotWaPanelApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: scheme,
-        useMaterial3: true,
         scaffoldBackgroundColor: const Color(0xFFF6F8F7),
         cardTheme: CardThemeData(
           elevation: 0,
@@ -2029,7 +2028,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
                 _barisField(
                   'Model AI',
                   DropdownButtonFormField<String>(
-                    value: _model,
+                    initialValue: _model,
                     isExpanded: true,
                     items: modelItems
                         .map(
