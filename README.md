@@ -14,13 +14,14 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.5.1)
+## Halaman (v1.7.0)
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 
 - **Beranda** — header AI WhatsApp Bot Manager, kartu status bot dengan
   switch jalankan/berhentikan, grid menu Bot, Prompt, Knowledge Base, Log,
-  Blast & Jadwal, Pengaturan, Panduan Instalasi, dan Menu & Kata Kunci.
+  Blast & Jadwal, Menu & Kata Kunci, Panduan Instalasi, Belum Terjawab,
+  Tes Bot, dan Pengaturan.
 - **Panduan Instalasi** — 8 langkah bernomor untuk pengguna awam dengan
   checklist tersimpan, tombol buka tautan F-Droid/Google AI Studio,
   tombol salin satu perintah pemasangan Termux, tombol menuju
@@ -33,12 +34,14 @@ Bottom navigation: **Beranda, Log, Pengaturan**.
   `{nama}` dan spintax `{halo|hai}`, lampiran tanpa dokumen / dokumen sama
   untuk semua / dokumen berbeda per penerima dengan pencocokan nama file
   nomor atau nama kontak, pilihan AI tetap menjawab atau diam 24 jam/3 hari
-  setelah blast, penerima semua opt-in atau terpilih, pengaturan
+  setelah blast, template pesan tersimpan (simpan/pakai/hapus), penerima semua opt-in,
+  per grup kontak, atau terpilih, pengaturan
   anti-banned jeda acak + batas harian, progres kampanye dengan
   Jeda/Lanjut/Batalkan), tab Jadwal (pesan terjadwal
   Sekali/Harian/Mingguan ke semua kontak opt-in), dan tab Kontak
   (impor dari kontak HP dengan pencarian dan pilihan banyak, tambah manual,
-  impor tempel banyak nomor, toggle opt-in, hapus).
+  impor tempel banyak nomor, kolom grup kontak dengan filter grup,
+  toggle opt-in, hapus).
 - **Bot** — status koneksi, tombol Hubungkan WhatsApp yang menampilkan
   kode pairing besar (tanpa QR), Hentikan/Jalankan/Restart, informasi
   koneksi (nomor, durasi aktif, total pesan).
@@ -48,11 +51,20 @@ Bottom navigation: **Beranda, Log, Pengaturan**.
   txt/md/csv/json/pdf ke Bot Manager, tempel dari clipboard, daftar file
   terupload bisa dihapus, tombol Simpan & Indeks Ulang.
 - **Log** — riwayat chat berupa gelembung masuk/keluar dengan filter
-  Semua/Masuk/Keluar dan statistik Total Chat + Hari Ini.
+  Semua/Masuk/Keluar dan statistik Total Chat + Hari Ini. Ketuk percakapan
+  untuk membuka chat per nomor: balas manual (AI otomatis dijeda 24 jam)
+  dan atur jeda AI 1 jam/24 jam/3 hari atau nyalakan lagi.
+- **Belum Terjawab** — daftar pertanyaan yang belum bisa dijawab bot;
+  tombol Tambah ke Knowledge membuka editor knowledge dengan pertanyaan
+  sebagai awalan, tinggal dilengkapi jawabannya.
+- **Tes Bot** — simulator chat untuk menguji jawaban bot tanpa terkirim
+  ke WhatsApp.
 - **Pengaturan** — provider AI fleksibel (Gemini gratis, Vercel, OpenAI,
   OpenRouter, DeepSeek, custom), API key, model bebas, nomor bot, alamat
   server (tersimpan lokal, default `http://127.0.0.1:3030`), Mode RAG,
-  Max Token, serta Export/Import Backup JSON seluruh data bot.
+  Max Token, izin & tes notifikasi lokal (bot terputus, pertanyaan belum
+  terjawab baru, blast selesai; bekerja selama aplikasi tidak ditutup
+  paksa), serta Export/Import Backup JSON seluruh data bot.
 
 ## Syarat
 

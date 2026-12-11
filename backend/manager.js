@@ -247,7 +247,7 @@ const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     let body = "";
     req.on("data", (c) => { body += c; if (body.length > 2000000) req.destroy(); });
-    req.on("end", () => {
+    req.on("end", async () => {
         let data = {};
         try { data = body ? JSON.parse(body) : {}; } catch (e) {}
         const rute = `${req.method} ${url.pathname}`;
@@ -367,6 +367,79 @@ const server = http.createServer((req, res) => {
                     if (Array.isArray(b.schedules)) tulisJSON("schedules.json", b.schedules);
                     return kirim(res, 200, { ok: true });
                 }
+                case "POST /send": {
+                    const nomor = String(data.to || "").replace(/\D/g, "");
+                    if (!nomor || !data.text) return kirim(res, 400, { error: "Nomor dan teks wajib." });
+                    if (data.pauseHours > 0) {
+                        const jeda = bacaJSON("ai_paused.json", {});
+                        jeda[nomor] = Date.now() + data.pauseHours * 3600000;
+                        tulisJSON("ai_paused.json", jeda);
+                    }
+                    const ok = await kirimKeBot(nomor, String(data.text));
+                    return kirim(res, 200, { ok });
+                }
+                case "POST /ai-pause": {
+                    const nomor = String(data.number || "").replace(/\D/g, "");
+                    const jeda = bacaJSON("ai_paused.json", {});
+                    if (data.hours > 0) jeda[nomor] = Date.now() + data.hours * 3600000;
+                    else delete jeda[nomor];
+                    tulisJSON("ai_paused.json", jeda);
+                    return kirim(res, 200, { ok: true, paused: jeda });
+                }
+                case "GET /ai-paused":
+                    return kirim(res, 200, { paused: bacaJSON("ai_paused.json", {}) });
+                case "GET /unanswered": {
+                    const daftar = bacaFile("unanswered.jsonl").split("\n").filter(Boolean)
+                        .map(b => { try { return JSON.parse(b); } catch (e) { return null; } }).filter(Boolean);
+                    return kirim(res, 200, { unanswered: daftar.slice(-100).reverse() });
+                }
+                case "DELETE /unanswered": {
+                    const ts = url.searchParams.get("ts");
+                    const sisa = bacaFile("unanswered.jsonl").split("\n").filter(Boolean)
+                        .filter(b => { try { return String(JSON.parse(b).ts) !== ts; } catch (e) { return false; } });
+                    tulisFile("unanswered.jsonl", sisa.join("\n") + (sisa.length ? "\n" : ""));
+                    return kirim(res, 200, { ok: true });
+                }
+                case "GET /templates":
+                    return kirim(res, 200, { templates: bacaJSON("templates.json", []) });
+                case "POST /templates": {
+                    const daftar = bacaJSON("templates.json", []);
+                    const baru = { id: "t" + Date.now(), name: String(data.name || "Template").trim(), text: String(data.text || "") };
+                    daftar.push(baru); tulisJSON("templates.json", daftar);
+                    return kirim(res, 200, { ok: true, template: baru });
+                }
+                case "DELETE /templates": {
+                    const id = url.searchParams.get("id");
+                    tulisJSON("templates.json", bacaJSON("templates.json", []).filter(t => t.id !== id));
+                    return kirim(res, 200, { ok: true });
+                }
+                case "POST /simulate": {
+                    const teks = String(data.text || "").trim();
+                    const peta = {};
+                    for (const baris of bacaFile("menu.txt").split("\n")) {
+                        const i = baris.indexOf("=");
+                        if (i > 0) peta[baris.slice(0, i).trim().toLowerCase()] = baris.slice(i + 1).trim().replace(/\\n/g, "\n");
+                    }
+                    if (peta[teks.toLowerCase()]) return kirim(res, 200, { reply: peta[teks.toLowerCase()] });
+                    const env = bacaEnv();
+                    const kunci = env.AI_API_KEY || env.AI_GATEWAY_API_KEY || "";
+                    if (!kunci) return kirim(res, 200, { reply: "(Kunci API belum diisi di Pengaturan)" });
+                    try {
+                        const r = await fetch((env.AI_BASE_URL || "https://ai-gateway.vercel.sh/v1") + "/chat/completions", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", Authorization: "Bearer " + kunci },
+                            body: JSON.stringify({ model: env.AI_MODEL || "google/gemini-2.5-flash-lite",
+                                max_tokens: Number(env.MAX_TOKENS) || 500,
+                                messages: [
+                                    { role: "system", content: bacaFile("prompt.txt") + "\n\nBASE KNOWLEDGE:\n" + bacaFile("knowledge.txt") },
+                                    { role: "user", content: teks },
+                                ] }),
+                        });
+                        const j = await r.json();
+                        const reply = j.choices?.[0]?.message?.content || "(AI tidak memberi jawaban)";
+                        return kirim(res, 200, { reply });
+                    } catch (e) { return kirim(res, 200, { reply: "(Gagal menghubungi AI: " + e.message + ")" }); }
+                }
                 case "GET /contacts":
                     return kirim(res, 200, { contacts: bacaJSON("contacts.json", []) });
                 case "POST /contacts": {
@@ -375,7 +448,7 @@ const server = http.createServer((req, res) => {
                         id: "k" + Date.now() + Math.floor(Math.random() * 10000),
                         name: String(data.name || "").trim(),
                         number: String(data.number || "").replace(/\D/g, ""),
-                        optIn: data.optIn !== false,
+                        optIn: data.optIn !== false, group: String(data.group || "").trim(),
                     };
                     kontak.push(baru);
                     tulisJSON("contacts.json", kontak);
@@ -394,7 +467,7 @@ const server = http.createServer((req, res) => {
                         kontak.push({
                             id: "k" + Date.now() + added,
                             name: bagian.length > 1 ? bagian[0] : "",
-                            number: nomor, optIn: true,
+                            number: nomor, optIn: true, group: String(data.group || "").trim(),
                         });
                         added++;
                     }
@@ -405,6 +478,8 @@ const server = http.createServer((req, res) => {
                     const kontak = bacaJSON("contacts.json", []);
                     const target = kontak.find(k => k.id === data.id);
                     if (target && data.optIn !== undefined) target.optIn = !!data.optIn;
+                    if (target && data.group !== undefined) target.group = String(data.group).trim();
+                    if (target && data.name !== undefined) target.name = String(data.name).trim();
                     tulisJSON("contacts.json", kontak);
                     return kirim(res, 200, { ok: true });
                 }

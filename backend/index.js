@@ -194,6 +194,11 @@ async function startBot() {
         } catch (e) {
             console.log("AI error:", e.message);
         }
+        const takTerjawab = !reply || /tidak (tahu|memiliki|ada) (informasi|data)|belum (tahu|ada informasi)|maaf.*tidak/i.test(reply);
+        if (takTerjawab) {
+            try { fs.appendFileSync(path.join(__dirname, "unanswered.jsonl"),
+                JSON.stringify({ ts: Date.now(), from: from.split("@")[0], text }) + "\n"); } catch (e) {}
+        }
         if (!reply) {
             reply = "Assalamualaikum warahmatullahi wabarakatuh. Silakan sampaikan pertanyaan Anda, akan kami bantu jawab.";
         }
