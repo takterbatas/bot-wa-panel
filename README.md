@@ -14,13 +14,21 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.4.0)
+## Halaman (v1.5.0)
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 
 - **Beranda** — header AI WhatsApp Bot Manager, kartu status bot dengan
   switch jalankan/berhentikan, grid menu Bot, Prompt, Knowledge Base, Log,
-  Blast & Jadwal, dan Pengaturan.
+  Blast & Jadwal, Pengaturan, Panduan Instalasi, dan Menu & Kata Kunci.
+- **Panduan Instalasi** — 8 langkah bernomor untuk pengguna awam dengan
+  checklist tersimpan, tombol buka tautan F-Droid/Google AI Studio,
+  tombol salin satu perintah pemasangan Termux, tombol menuju
+  Pengaturan/Bot, dan kartu status otomatis (Bot Manager, bot berjalan,
+  WhatsApp terhubung, kunci API terisi) dengan tombol Periksa Ulang.
+- **Menu & Kata Kunci** — editor teks bebas format per baris
+  `kata kunci = jawaban`; ketikan persis dijawab bot tanpa AI,
+  `menu` menampilkan menu.
 - **Blast & Jadwal** — tab Blast (editor pesan/caption dengan variabel
   `{nama}` dan spintax `{halo|hai}`, lampiran tanpa dokumen / dokumen sama
   untuk semua / dokumen berbeda per penerima dengan pencocokan nama file
@@ -41,9 +49,10 @@ Bottom navigation: **Beranda, Log, Pengaturan**.
   terupload bisa dihapus, tombol Simpan & Indeks Ulang.
 - **Log** — riwayat chat berupa gelembung masuk/keluar dengan filter
   Semua/Masuk/Keluar dan statistik Total Chat + Hari Ini.
-- **Pengaturan** — API key, model AI, nomor bot, alamat server
-  (tersimpan lokal, default `http://127.0.0.1:3030`, bisa diganti bila
-  backend pindah perangkat), Mode RAG, dan Max Token.
+- **Pengaturan** — provider AI fleksibel (Gemini gratis, Vercel, OpenAI,
+  OpenRouter, DeepSeek, custom), API key, model bebas, nomor bot, alamat
+  server (tersimpan lokal, default `http://127.0.0.1:3030`), Mode RAG,
+  Max Token, serta Export/Import Backup JSON seluruh data bot.
 
 ## Syarat
 
@@ -55,8 +64,11 @@ Bottom navigation: **Beranda, Log, Pengaturan**.
 
 ## Urutan pertama kali
 
-1. Buka Termux, jalankan Bot Manager:
-   `cd ~/bot-baileys && node manager.js`
+Pengguna awam cukup membuka menu **Panduan Instalasi** di aplikasi dan
+mengikuti 8 langkahnya. Ringkasnya:
+
+1. Install Termux dan Termux:Boot dari F-Droid, tempel satu perintah
+   pemasangan dari panduan ke Termux.
 2. Install APK ini, lalu buka. Halaman **Bot** harus menunjukkan status
    (bukan pesan "Bot Manager belum berjalan").
 3. Buka **Pengaturan**: isi kunci API AI Gateway, pilih model AI,

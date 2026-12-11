@@ -1,7 +1,7 @@
 name: bot_wa_panel
 description: "Panel kontrol Bot WhatsApp: prompt dan knowledge base bebas diubah, mesin bot berjalan di Termux."
 publish_to: "none"
-version: 1.4.0+6
+version: 1.5.0+7
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -14,6 +14,7 @@ dependencies:
   file_picker: ^10.3.10
   shared_preferences: ^2.5.5
   flutter_contacts: ^2.4.0
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:

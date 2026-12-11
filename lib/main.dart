@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
@@ -7,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 const Color hijauWa = Color(0xFF128C7E);
 const Color hijauTerang = Color(0xFF0B9B4D);
@@ -696,6 +698,22 @@ class _BerandaPageState extends State<BerandaPage> {
                     subjudul: 'API & Konfigurasi',
                     onTap: () =>
                         _buka(const PengaturanPage(tampilKembali: true)),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.menu_book,
+                    warna: const Color(0xFF00695C),
+                    latar: const Color(0xFFE0F2F1),
+                    judul: 'Panduan Instalasi',
+                    subjudul: 'Langkah demi Langkah',
+                    onTap: () => _buka(const PanduanPage()),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.list_alt,
+                    warna: const Color(0xFF6A1B9A),
+                    latar: const Color(0xFFF3E5F5),
+                    judul: 'Menu & Kata Kunci',
+                    subjudul: 'Jawaban Tanpa AI',
+                    onTap: () => _buka(const MenuKataKunciPage()),
                   ),
                 ],
               ),
@@ -1938,6 +1956,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
   bool _lihatApiKey = false;
   bool _memuat = true;
   bool _menyimpan = false;
+  bool _backupProses = false;
   String? _error;
 
   @override
@@ -2042,6 +2061,76 @@ class _PengaturanPageState extends State<PengaturanPage> {
       }
     } finally {
       if (mounted) setState(() => _menyimpan = false);
+    }
+  }
+
+
+  Future<void> _exportBackup() async {
+    if (_backupProses) return;
+    setState(() => _backupProses = true);
+    try {
+      final data = await Api.get('/backup');
+      final isi = const JsonEncoder.withIndent('  ').convert(data);
+      final tujuan = await FilePicker.platform.saveFile(
+        dialogTitle: 'Simpan Backup Bot',
+        fileName: 'bot-wa-backup.json',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        bytes: Uint8List.fromList(utf8.encode(isi)),
+      );
+      if (!mounted) return;
+      if (tujuan == null) {
+        tampilPesan(context, 'Export backup dibatalkan');
+      } else {
+        tampilPesan(context, 'Backup berhasil diexport');
+      }
+    } catch (e) {
+      if (mounted) {
+        tampilPesan(context, 'Export backup gagal. Periksa Bot Manager.');
+      }
+    } finally {
+      if (mounted) setState(() => _backupProses = false);
+    }
+  }
+
+  Future<void> _importBackup() async {
+    if (_backupProses) return;
+    setState(() => _backupProses = true);
+    try {
+      final hasil = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        withData: true,
+      );
+      if (!mounted) return;
+      if (hasil == null || hasil.files.isEmpty) {
+        tampilPesan(context, 'Import backup dibatalkan');
+        return;
+      }
+      final bytes = hasil.files.first.bytes;
+      if (bytes == null) {
+        tampilPesan(context, 'File backup tidak bisa dibaca');
+        return;
+      }
+      final decoded = jsonDecode(utf8.decode(bytes));
+      if (decoded is! Map<String, dynamic>) {
+        tampilPesan(context, 'Format file backup tidak valid');
+        return;
+      }
+      await Api.post(
+        '/backup',
+        {'backup': decoded},
+        const Duration(seconds: 30),
+      );
+      if (!mounted) return;
+      tampilPesan(context, 'Backup berhasil diimport');
+      await _muat();
+    } catch (e) {
+      if (mounted) {
+        tampilPesan(context, 'Import backup gagal. Periksa file dan Bot Manager.');
+      }
+    } finally {
+      if (mounted) setState(() => _backupProses = false);
     }
   }
 
@@ -2235,7 +2324,586 @@ class _PengaturanPageState extends State<PengaturanPage> {
                     _menyimpan ? 'Menyimpan...' : 'Simpan Pengaturan',
                   ),
                 ),
+                _judulBagian(Icons.backup, 'Backup Data Bot'),
+                const Text(
+                  'Simpan semua pengaturan, prompt, knowledge base, '
+                  'kontak, dan jadwal ke satu file. File ini bisa '
+                  'diimport lagi di HP lain atau setelah pasang ulang.',
+                  style: TextStyle(fontSize: 14, height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _backupProses ? null : _exportBackup,
+                        icon: const Icon(Icons.upload_file),
+                        label: const Text('Export Backup'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _backupProses ? null : _importBackup,
+                        icon: const Icon(Icons.download),
+                        label: const Text('Import Backup'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_backupProses) ...[
+                  const SizedBox(height: 12),
+                  const Center(child: CircularProgressIndicator()),
+                ],
               ],
+            ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Panduan Instalasi untuk pengguna awam + Menu & Kata Kunci
+// ---------------------------------------------------------------------------
+
+class PanduanPage extends StatefulWidget {
+  const PanduanPage({super.key});
+
+  @override
+  State<PanduanPage> createState() => _PanduanPageState();
+}
+
+class _LangkahPanduan {
+  final String judul;
+  final String keterangan;
+  final String? labelTombol;
+  final String? tautan;
+  final bool salinPerintah;
+  final String? halamanTujuan;
+
+  const _LangkahPanduan({
+    required this.judul,
+    required this.keterangan,
+    this.labelTombol,
+    this.tautan,
+    this.salinPerintah = false,
+    this.halamanTujuan,
+  });
+}
+
+class _PanduanPageState extends State<PanduanPage> {
+  static const String _perintahPasang =
+      'pkg update -y && pkg install -y curl && '
+      'curl -fsSL https://raw.githubusercontent.com/takterbatas/'
+      'bot-wa-panel/main/backend/install.sh | bash';
+
+  static const List<_LangkahPanduan> _langkah = [
+    _LangkahPanduan(
+      judul: 'Install Termux',
+      keterangan:
+          'Termux adalah tempat mesin bot berjalan di HP ini. '
+          'Ketuk tombol di bawah, lalu install Termux dari F-Droid. '
+          'Jangan install Termux dari Play Store karena versinya sudah lama.',
+      labelTombol: 'Buka Halaman Termux',
+      tautan: 'https://f-droid.org/packages/com.termux/',
+    ),
+    _LangkahPanduan(
+      judul: 'Install Termux:Boot',
+      keterangan:
+          'Termux:Boot membuat bot menyala sendiri setelah HP restart. '
+          'Install dari F-Droid, lalu buka aplikasinya sekali saja '
+          'supaya aktif.',
+      labelTombol: 'Buka Halaman Termux:Boot',
+      tautan: 'https://f-droid.org/packages/com.termux.boot/',
+    ),
+    _LangkahPanduan(
+      judul: 'Pasang Mesin Bot di Termux',
+      keterangan:
+          'Buka Termux, tempel perintah di bawah ini, lalu tekan Enter. '
+          'Tunggu sampai selesai. Perintah ini memasang semua yang '
+          'dibutuhkan bot secara otomatis.',
+      labelTombol: 'Salin Perintah',
+      salinPerintah: true,
+    ),
+    _LangkahPanduan(
+      judul: 'Buat Kunci AI Gratis',
+      keterangan:
+          'Bot memakai AI Google Gemini yang gratis tanpa kartu kredit. '
+          'Ketuk tombol di bawah, masuk dengan akun Google, lalu ketuk '
+          '"Create API key" dan salin kuncinya.',
+      labelTombol: 'Buka Google AI Studio',
+      tautan: 'https://aistudio.google.com/apikey',
+    ),
+    _LangkahPanduan(
+      judul: 'Isi Kunci API di Pengaturan',
+      keterangan:
+          'Buka halaman Pengaturan, pilih Provider AI "Google Gemini '
+          '(gratis)", tempel kunci API tadi, isi Nomor Bot dengan nomor '
+          'WhatsApp khusus bot, lalu ketuk Simpan Pengaturan.',
+      labelTombol: 'Ke Halaman Pengaturan',
+      halamanTujuan: 'pengaturan',
+    ),
+    _LangkahPanduan(
+      judul: 'Hubungkan WhatsApp',
+      keterangan:
+          'Buka halaman Bot, ketuk Hubungkan WhatsApp. Kode pairing '
+          '8 digit akan tampil. Di WhatsApp nomor bot: Pengaturan > '
+          'Perangkat tertaut > Tautkan perangkat > Tautkan dengan '
+          'nomor telepon, lalu masukkan kode itu.',
+      labelTombol: 'Ke Halaman Bot',
+      halamanTujuan: 'bot',
+    ),
+    _LangkahPanduan(
+      judul: 'Tes Kirim Pesan',
+      keterangan:
+          'Dari nomor lain, kirim pesan WhatsApp ke nomor bot, misalnya '
+          '"Halo" atau "menu". Bila bot membalas, pemasangan berhasil. '
+          'Setelah itu sesuaikan Prompt dan Knowledge Base dengan '
+          'kebutuhan Anda.',
+    ),
+    _LangkahPanduan(
+      judul: 'Matikan Hemat Baterai',
+      keterangan:
+          'Supaya bot tidak dimatikan HP: buka Pengaturan HP > '
+          'Aplikasi > Termux > Baterai, pilih "Tidak dibatasi". '
+          'Lakukan hal yang sama untuk aplikasi Bot WA Panel ini. '
+          'Nama menunya bisa sedikit berbeda di tiap merek HP.',
+    ),
+  ];
+
+  final Set<int> _selesai = {};
+  bool _memeriksa = true;
+  bool _managerTerhubung = false;
+  bool _botBerjalan = false;
+  bool _waTerhubung = false;
+  bool _kunciTerisi = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _muatCentang();
+    _periksaStatus();
+  }
+
+  Future<void> _muatCentang() async {
+    final prefs = await SharedPreferences.getInstance();
+    final tersimpan = prefs.getStringList('panduan_selesai') ?? [];
+    if (!mounted) return;
+    setState(() {
+      _selesai
+        ..clear()
+        ..addAll(tersimpan.map(int.tryParse).whereType<int>());
+    });
+  }
+
+  Future<void> _ubahCentang(int index, bool nilai) async {
+    setState(() {
+      if (nilai) {
+        _selesai.add(index);
+      } else {
+        _selesai.remove(index);
+      }
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'panduan_selesai',
+      _selesai.map((e) => e.toString()).toList(),
+    );
+  }
+
+  Future<void> _periksaStatus() async {
+    setState(() => _memeriksa = true);
+    var manager = false;
+    var berjalan = false;
+    var wa = false;
+    var kunci = false;
+    try {
+      final status = await Api.get('/status');
+      manager = true;
+      berjalan = status['botRunning'] == true;
+      wa = status['waConnected'] == true;
+      try {
+        final settings = await Api.get('/settings');
+        kunci = settings['hasApiKey'] == true;
+      } catch (e) {
+        // Kunci dianggap belum terisi bila pengaturan tidak terbaca.
+      }
+    } catch (e) {
+      manager = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _managerTerhubung = manager;
+      _botBerjalan = berjalan;
+      _waTerhubung = wa;
+      _kunciTerisi = kunci;
+      _memeriksa = false;
+    });
+  }
+
+  Future<void> _bukaTautan(String tautan) async {
+    final uri = Uri.parse(tautan);
+    final berhasil = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!berhasil && mounted) {
+      tampilPesan(context, 'Tidak bisa membuka tautan. Salin manual: $tautan');
+    }
+  }
+
+  Future<void> _salinPerintah() async {
+    await Clipboard.setData(const ClipboardData(text: _perintahPasang));
+    if (mounted) {
+      tampilPesan(context, 'Perintah tersalin. Tempel di Termux lalu Enter.');
+    }
+  }
+
+  Widget _barisStatus(String label, bool ok) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(
+            ok ? Icons.check_circle : Icons.cancel_outlined,
+            color: ok ? hijauTerang : Colors.grey,
+            size: 22,
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 15))),
+          Text(
+            ok ? 'Ya' : 'Belum',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: ok ? hijauGelap : Colors.grey.shade700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kartuLangkah(int index, _LangkahPanduan langkah) {
+    final selesai = _selesai.contains(index);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  radius: 16,
+                  backgroundColor: selesai ? hijauTerang : hijauWa,
+                  child: Text(
+                    '${index + 1}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    langkah.judul,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                Checkbox(
+                  value: selesai,
+                  onChanged: (nilai) => _ubahCentang(index, nilai ?? false),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 42),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    langkah.keterangan,
+                    style: const TextStyle(fontSize: 14.5, height: 1.4),
+                  ),
+                  if (langkah.salinPerintah) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10231C),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const SelectableText(
+                        _perintahPasang,
+                        style: TextStyle(
+                          color: Color(0xFFB9F6CA),
+                          fontFamily: 'monospace',
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (langkah.labelTombol != null) ...[
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      onPressed: () {
+                        if (langkah.salinPerintah) {
+                          _salinPerintah();
+                        } else if (langkah.tautan != null) {
+                          _bukaTautan(langkah.tautan!);
+                        } else if (langkah.halamanTujuan == 'pengaturan') {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const PengaturanPage(tampilKembali: true),
+                            ),
+                          );
+                        } else if (langkah.halamanTujuan == 'bot') {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const BotPage(),
+                            ),
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        langkah.salinPerintah
+                            ? Icons.copy
+                            : langkah.tautan != null
+                                ? Icons.open_in_new
+                                : Icons.arrow_forward,
+                      ),
+                      label: Text(langkah.labelTombol!),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: appBarHijau('Panduan Instalasi'),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+        children: [
+          Card(
+            color: const Color(0xFFE2F4E6),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Status Pemasangan',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (_memeriksa)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                          SizedBox(width: 10),
+                          Text('Memeriksa...'),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    _barisStatus('Bot Manager terhubung', _managerTerhubung),
+                    _barisStatus('Bot berjalan', _botBerjalan),
+                    _barisStatus('WhatsApp terhubung', _waTerhubung),
+                    _barisStatus('Kunci API terisi', _kunciTerisi),
+                  ],
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _memeriksa ? null : _periksaStatus,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Periksa Ulang'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Ikuti langkah 1 sampai 8 berurutan, centang yang sudah '
+            'selesai. Selesai: ${_selesai.length} dari ${_langkah.length} langkah.',
+            style: const TextStyle(fontSize: 14.5, height: 1.4),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < _langkah.length; i++) _kartuLangkah(i, _langkah[i]),
+        ],
+      ),
+    );
+  }
+}
+
+class MenuKataKunciPage extends StatefulWidget {
+  const MenuKataKunciPage({super.key});
+
+  @override
+  State<MenuKataKunciPage> createState() => _MenuKataKunciPageState();
+}
+
+class _MenuKataKunciPageState extends State<MenuKataKunciPage> {
+  final TextEditingController _controller = TextEditingController();
+  bool _memuat = true;
+  bool _menyimpan = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    setState(() {
+      _memuat = true;
+      _error = null;
+    });
+    try {
+      final data = await Api.get('/menu');
+      if (!mounted) return;
+      _controller.text = (data['text'] ?? '').toString();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  Future<void> _simpan() async {
+    if (_menyimpan) return;
+    setState(() => _menyimpan = true);
+    try {
+      await Api.put('/menu', {'text': _controller.text});
+      if (mounted) tampilPesan(context, 'Menu & kata kunci tersimpan');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _menyimpan = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: appBarHijau(
+        'Menu & Kata Kunci',
+        actions: [
+          IconButton(
+            tooltip: 'Simpan',
+            onPressed: _menyimpan ? null : _simpan,
+            icon: const Icon(Icons.save),
+          ),
+        ],
+      ),
+      body: _memuat
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_error != null) ...[
+                    KartuError(pesan: _error!, onCobaLagi: _muat),
+                    const SizedBox(height: 14),
+                  ],
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE3F0FC),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info, color: Color(0xFF1565C0)),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Satu baris satu kata kunci, formatnya:\n'
+                            'kata kunci = jawaban\n\n'
+                            'Contoh:\n'
+                            'menu = Silakan pilih:\\n1. Pendaftaran\\n'
+                            '2. Biaya\\n3. Lokasi\n'
+                            '1 = Pendaftaran dibuka setiap hari kerja.\n'
+                            'harga = Biaya mulai Rp50.000.\n\n'
+                            'Bila pengguna mengetik kata kunci persis, '
+                            'bot menjawab itu tanpa AI. Ketik "menu" '
+                            'menampilkan menu.',
+                            style: TextStyle(
+                              color: Color(0xFF0D47A1),
+                              fontSize: 14.5,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Daftar Kata Kunci',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      expands: true,
+                      maxLines: null,
+                      minLines: null,
+                      textAlignVertical: TextAlignVertical.top,
+                      decoration: const InputDecoration(
+                        hintText: 'menu = ...\n1 = ...\nharga = ...',
+                        alignLabelWithHint: true,
+                      ),
+                      style: const TextStyle(fontSize: 16, height: 1.45),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: _menyimpan ? null : _simpan,
+                    icon: const Icon(Icons.save),
+                    label: Text(
+                      _menyimpan ? 'Menyimpan...' : 'Simpan Kata Kunci',
+                    ),
+                  ),
+                ],
+              ),
             ),
     );
   }

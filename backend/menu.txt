@@ -1,0 +1,8 @@
+menu = Assalamualaikum warahmatullahi wabarakatuh. Silakan pilih:\n1. Profil Yayasan\n2. Lembaga\n3. Pendaftaran\n4. Alamat\n5. Kontak\n\nAtau langsung ketik pertanyaan Anda.
+1 = Yayasan Darul Fiqhi Abadi menaungi pondok pesantren, madrasah, dan unit pendukung pendidikan serta sosial. Ketik menu untuk pilihan lain.
+2 = Lembaga kami: Pondok Pesantren Putra, Pondok Pesantren Putri, MTs Al-Ihsan, MA Al-Ihsan, MADIN, Litbang, Kesehatan, Kesslog, Pembangunan, dan Lazisda.
+3 = Informasi pendaftaran dapat diperoleh di kantor yayasan pada jam kerja atau telepon (0322) 317328.
+4 = Alamat kami: Dusun Ngepung, Desa Rejosari, Kecamatan Deket, Kabupaten Lamongan, Kode Pos 62991.
+5 = Telepon kantor: (0322) 317328. Alamat: Dusun Ngepung, Rejosari, Deket, Lamongan.
+alamat = Alamat kami: Dusun Ngepung, Desa Rejosari, Kecamatan Deket, Kabupaten Lamongan, Kode Pos 62991.
+pendaftaran = Informasi pendaftaran dapat diperoleh di kantor yayasan pada jam kerja atau telepon (0322) 317328.
