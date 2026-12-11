@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -242,60 +243,99 @@ Future<bool> konfirmasi(
 class BotWaPanelApp extends StatelessWidget {
   const BotWaPanelApp({super.key});
 
+  ThemeData _tema(ColorScheme scheme) {
+    final gelap = scheme.brightness == Brightness.dark;
+    return ThemeData(
+      colorScheme: scheme,
+      scaffoldBackgroundColor:
+          gelap ? const Color(0xFF101613) : const Color(0xFFF6F8F7),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        height: 64,
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        labelTextStyle: WidgetStateProperty.all(
+          const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+        iconTheme: WidgetStateProperty.all(const IconThemeData(size: 22)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
+          backgroundColor: hijauTerang,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(
+    final schemeTerang = ColorScheme.fromSeed(
       seedColor: hijauWa,
       brightness: Brightness.light,
+    );
+    final schemeGelap = ColorScheme.fromSeed(
+      seedColor: hijauWa,
+      brightness: Brightness.dark,
     );
     return MaterialApp(
       title: 'AI WhatsApp Bot Manager',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: scheme,
-        scaffoldBackgroundColor: const Color(0xFFF6F8F7),
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: scheme.outlineVariant),
+      theme: _tema(schemeTerang),
+      darkTheme: _tema(schemeGelap),
+      themeMode: ThemeMode.system,
+      builder: (context, child) {
+        final scheme = Theme.of(context).colorScheme;
+        final gelap = scheme.brightness == Brightness.dark;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: hijauTerang,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
+            systemNavigationBarColor: scheme.surface,
+            systemNavigationBarDividerColor: scheme.surface,
+            systemNavigationBarIconBrightness:
+                gelap ? Brightness.light : Brightness.dark,
           ),
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-            backgroundColor: hijauTerang,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            textStyle: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        outlinedButtonTheme: OutlinedButtonThemeData(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            textStyle: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 14,
-          ),
-        ),
-      ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const HomeShell(),
     );
   }
@@ -313,7 +353,19 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final scheme = Theme.of(context).colorScheme;
+    final gelap = scheme.brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: hijauTerang,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: scheme.surface,
+        systemNavigationBarDividerColor: scheme.surface,
+        systemNavigationBarIconBrightness:
+            gelap ? Brightness.light : Brightness.dark,
+      ),
+      child: Scaffold(
       body: IndexedStack(
         index: _index,
         children: const [
@@ -323,26 +375,30 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        height: 80,
+        height: 64,
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
+            icon: Icon(Icons.home_outlined, size: 22),
+            selectedIcon: Icon(Icons.home, size: 22),
             label: 'Beranda',
           ),
           NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            selectedIcon: Icon(Icons.chat_bubble),
+            icon: Icon(Icons.chat_bubble_outline, size: 22),
+            selectedIcon: Icon(Icons.chat_bubble, size: 22),
             label: 'Log',
           ),
           NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
+            icon: Icon(Icons.settings_outlined, size: 22),
+            selectedIcon: Icon(Icons.settings, size: 22),
             label: 'Pengaturan',
           ),
         ],
+      ),
       ),
     );
   }
@@ -356,6 +412,11 @@ AppBar appBarHijau(String judul, {List<Widget>? actions}) {
     ),
     backgroundColor: hijauTerang,
     foregroundColor: Colors.white,
+    systemOverlayStyle: const SystemUiOverlayStyle(
+      statusBarColor: hijauTerang,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+    ),
     actions: actions,
   );
 }
@@ -478,36 +539,42 @@ class _BerandaPageState extends State<BerandaPage> {
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
-              child: Column(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+              child: Row(
                 children: [
                   Container(
-                    width: 84,
-                    height: 84,
+                    width: 52,
+                    height: 52,
                     decoration: const BoxDecoration(
                       color: Colors.white,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
                       Icons.smart_toy,
-                      size: 48,
+                      size: 30,
                       color: hijauGelap,
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'AI WhatsApp Bot Manager',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'AI WhatsApp Bot Manager',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Satu Mesin, Banyak Kemungkinan',
+                          style: TextStyle(color: Colors.white, fontSize: 13),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Satu Mesin, Banyak Kemungkinan',
-                    style: TextStyle(color: Colors.white, fontSize: 15),
                   ),
                 ],
               ),
@@ -515,32 +582,32 @@ class _BerandaPageState extends State<BerandaPage> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
           child: Column(
             children: [
               if (_error != null && status == null) ...[
                 KartuError(pesan: _error!, onCobaLagi: _muat),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
               ],
               Card(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                    horizontal: 12,
+                    vertical: 9,
                   ),
                   child: Row(
                     children: [
                       CircleAvatar(
-                        radius: 24,
+                        radius: 20,
                         backgroundColor:
                             aktif ? hijauTerang : Colors.grey.shade400,
                         child: Icon(
                           aktif ? Icons.check : Icons.power_settings_new,
                           color: Colors.white,
-                          size: 28,
+                          size: 23,
                         ),
                       ),
-                      const SizedBox(width: 14),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -548,7 +615,7 @@ class _BerandaPageState extends State<BerandaPage> {
                             Text(
                               aktif ? 'Bot Aktif' : 'Bot Tidak Aktif',
                               style: const TextStyle(
-                                fontSize: 17,
+                                fontSize: 15,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -558,7 +625,7 @@ class _BerandaPageState extends State<BerandaPage> {
                                   : 'Belum terhubung ke WhatsApp',
                               style: TextStyle(
                                 color: Colors.grey.shade700,
-                                fontSize: 14,
+                                fontSize: 12.5,
                               ),
                             ),
                           ],
@@ -572,21 +639,21 @@ class _BerandaPageState extends State<BerandaPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               GridView.count(
                 crossAxisCount: 2,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.12,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.45,
                 children: [
                   _MenuKartu(
                     ikon: Icons.smart_toy,
                     warna: const Color(0xFF1565C0),
                     latar: const Color(0xFFE3F0FC),
                     judul: 'Bot',
-                    subjudul: 'Status &\nKontrol',
+                    subjudul: 'Status & Kontrol',
                     onTap: () => _buka(const BotPage()),
                   ),
                   _MenuKartu(
@@ -618,7 +685,7 @@ class _BerandaPageState extends State<BerandaPage> {
                     warna: const Color(0xFFE65100),
                     latar: const Color(0xFFFFF0E0),
                     judul: 'Blast & Jadwal',
-                    subjudul: 'Kirim &\nPenjadwalan',
+                    subjudul: 'Kirim & Penjadwalan',
                     onTap: () => _buka(const BlastJadwalPage()),
                   ),
                   _MenuKartu(
@@ -626,7 +693,7 @@ class _BerandaPageState extends State<BerandaPage> {
                     warna: const Color(0xFF546E7A),
                     latar: const Color(0xFFEAF1F8),
                     judul: 'Pengaturan',
-                    subjudul: 'API, Model &\nKonfigurasi',
+                    subjudul: 'API & Konfigurasi',
                     onTap: () =>
                         _buka(const PengaturanPage(tampilKembali: true)),
                   ),
@@ -665,17 +732,17 @@ class _MenuKartu extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(ikon, size: 42, color: warna),
-              const SizedBox(height: 10),
+              Icon(ikon, size: 28, color: warna),
+              const SizedBox(height: 5),
               Text(
                 judul,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 17,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -683,7 +750,7 @@ class _MenuKartu extends StatelessWidget {
               Text(
                 subjudul,
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey.shade800, fontSize: 13),
+                style: TextStyle(color: Colors.grey.shade800, fontSize: 11.5),
               ),
             ],
           ),
@@ -2440,6 +2507,17 @@ class _KontakTabState extends State<_KontakTab> {
     }
   }
 
+  Future<void> _dariKontakHp() async {
+    final jumlah = await Navigator.of(context).push<int>(
+      MaterialPageRoute(builder: (_) => const _PilihKontakHpPage()),
+    );
+    if (jumlah == null || !mounted) return;
+    await _muat();
+    if (mounted) {
+      tampilPesan(context, '$jumlah kontak dari HP berhasil diimpor');
+    }
+  }
+
   Future<void> _ubahOptIn(Kontak kontak, bool nilai) async {
     setState(() {
       _kontak = _kontak
@@ -2512,6 +2590,12 @@ class _KontakTabState extends State<_KontakTab> {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 18),
+        FilledButton.icon(
+          onPressed: _proses ? null : _dariKontakHp,
+          icon: const Icon(Icons.contacts),
+          label: const Text('Dari Kontak HP'),
         ),
         const SizedBox(height: 18),
         judulBagian('Tambah Kontak'),
@@ -2624,6 +2708,316 @@ class _KontakTabState extends State<_KontakTab> {
   }
 }
 
+
+String normalisasiNomorHp(String mentah) {
+  var digit = mentah.replaceAll(RegExp(r'\D'), '');
+  if (digit.startsWith('0')) {
+    digit = '62${digit.substring(1)}';
+  } else if (digit.startsWith('8')) {
+    digit = '62$digit';
+  }
+  return digit;
+}
+
+class _KontakHp {
+  final String nama;
+  final String nomor;
+
+  const _KontakHp({required this.nama, required this.nomor});
+}
+
+class _PilihKontakHpPage extends StatefulWidget {
+  const _PilihKontakHpPage();
+
+  @override
+  State<_PilihKontakHpPage> createState() => _PilihKontakHpPageState();
+}
+
+class _PilihKontakHpPageState extends State<_PilihKontakHpPage> {
+  final _cari = TextEditingController();
+  List<_KontakHp> _semua = [];
+  final Set<String> _terpilih = {};
+  bool _memuat = true;
+  bool _mengimpor = false;
+  bool _izinDitolak = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  @override
+  void dispose() {
+    _cari.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    setState(() {
+      _memuat = true;
+      _error = null;
+      _izinDitolak = false;
+    });
+    try {
+      final status = await fc.FlutterContacts.permissions.request(
+        fc.PermissionType.read,
+      );
+      if (status != fc.PermissionStatus.granted &&
+          status != fc.PermissionStatus.limited) {
+        if (!mounted) return;
+        setState(() {
+          _izinDitolak = true;
+          _memuat = false;
+        });
+        return;
+      }
+      final daftar = await fc.FlutterContacts.getAll(
+        properties: {fc.ContactProperty.phone},
+      );
+      final unik = <String, _KontakHp>{};
+      for (final kontak in daftar) {
+        final nama = (kontak.displayName ?? '').trim();
+        for (final telepon in kontak.phones) {
+          final nomor = normalisasiNomorHp(telepon.number);
+          if (nomor.length < 9) continue;
+          unik.putIfAbsent(
+            nomor,
+            () => _KontakHp(nama: nama, nomor: nomor),
+          );
+        }
+      }
+      final hasil = unik.values.toList()
+        ..sort((a, b) => a.nama.toLowerCase().compareTo(b.nama.toLowerCase()));
+      if (!mounted) return;
+      setState(() {
+        _semua = hasil;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Kontak HP tidak bisa dibaca: $e';
+        _memuat = false;
+      });
+    }
+  }
+
+  List<_KontakHp> get _tersaring {
+    final kata = _cari.text.trim().toLowerCase();
+    if (kata.isEmpty) return _semua;
+    return _semua
+        .where(
+          (k) =>
+              k.nama.toLowerCase().contains(kata) || k.nomor.contains(kata),
+        )
+        .toList();
+  }
+
+  Future<void> _impor() async {
+    if (_terpilih.isEmpty) {
+      tampilPesan(context, 'Pilih minimal satu kontak');
+      return;
+    }
+    setState(() => _mengimpor = true);
+    try {
+      final baris = _semua
+          .where((k) => _terpilih.contains(k.nomor))
+          .map((k) {
+            final nama = k.nama.replaceAll(RegExp(r'[,\n\r;]'), ' ').trim();
+            return nama.isEmpty ? k.nomor : '$nama,${k.nomor}';
+          })
+          .join('\n');
+      final hasil = await Api.post('/contacts/import', {'text': baris});
+      final added = (hasil['added'] as num?)?.toInt() ?? _terpilih.length;
+      if (!mounted) return;
+      Navigator.of(context).pop(added);
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _mengimpor = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final daftar = _tersaring;
+    return Scaffold(
+      appBar: appBarHijau('Pilih Kontak HP'),
+      body: _memuat
+          ? const Center(child: CircularProgressIndicator())
+          : _izinDitolak
+              ? Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Icon(Icons.contacts, size: 52, color: hijauGelap),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Izin kontak ditolak',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Aplikasi memerlukan izin membaca kontak HP agar '
+                        'kontak bisa dipilih dan diimpor sebagai penerima blast.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        onPressed: _muat,
+                        icon: const Icon(Icons.lock_open),
+                        label: const Text('Minta Izin Lagi'),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            fc.FlutterContacts.permissions.openSettings(),
+                        icon: const Icon(Icons.settings),
+                        label: const Text('Buka Pengaturan Izin'),
+                      ),
+                    ],
+                  ),
+                )
+              : Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                      child: TextField(
+                        controller: _cari,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: 'Cari nama atau nomor',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _cari.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Hapus pencarian',
+                                  onPressed: () {
+                                    _cari.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(Icons.clear),
+                                ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${_terpilih.length} dipilih dari '
+                              '${daftar.length} kontak',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: daftar.isEmpty
+                                ? null
+                                : () => setState(() {
+                                      _terpilih.addAll(
+                                        daftar.map((k) => k.nomor),
+                                      );
+                                    }),
+                            child: const Text('Pilih Semua'),
+                          ),
+                          TextButton(
+                            onPressed: _terpilih.isEmpty
+                                ? null
+                                : () => setState(_terpilih.clear),
+                            child: const Text('Bersihkan'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: KartuError(pesan: _error!, onCobaLagi: _muat),
+                      ),
+                    Expanded(
+                      child: daftar.isEmpty
+                          ? const Center(
+                              child: Text('Tidak ada kontak yang cocok.'),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                              itemCount: daftar.length,
+                              itemBuilder: (context, i) {
+                                final kontak = daftar[i];
+                                return Card(
+                                  child: CheckboxListTile(
+                                    value: _terpilih.contains(kontak.nomor),
+                                    onChanged: (nilai) {
+                                      setState(() {
+                                        if (nilai == true) {
+                                          _terpilih.add(kontak.nomor);
+                                        } else {
+                                          _terpilih.remove(kontak.nomor);
+                                        }
+                                      });
+                                    },
+                                    secondary: CircleAvatar(
+                                      backgroundColor: hijauTerang,
+                                      child: const Icon(
+                                        Icons.person,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    title: Text(
+                                      kontak.nama.isEmpty
+                                          ? formatNomor(kontak.nomor)
+                                          : kontak.nama,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: Text(formatNomor(kontak.nomor)),
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+      bottomNavigationBar: _izinDitolak || _memuat
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: FilledButton.icon(
+                  onPressed: _mengimpor || _terpilih.isEmpty ? null : _impor,
+                  icon: _mengimpor
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download),
+                  label: Text('Impor Terpilih (${_terpilih.length})'),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
 class _BlastTab extends StatefulWidget {
   const _BlastTab();
 
@@ -2640,6 +3034,11 @@ class _BlastTabState extends State<_BlastTab> {
   final Set<String> _terpilih = {};
   Kampanye? _kampanye;
   bool _semuaOptIn = true;
+  String _modeLampiran = 'none';
+  String? _fileSama;
+  List<String> _filePerPenerima = [];
+  bool _menguploadLampiran = false;
+  int _aiPauseHours = 0;
   bool _memuat = true;
   bool _proses = false;
   String? _error;
@@ -2754,9 +3153,85 @@ class _BlastTabState extends State<_BlastTab> {
     }
   }
 
+  Future<String?> _uploadSatuFile(PlatformFile file) async {
+    final bytes = file.bytes;
+    if (bytes == null) return null;
+    final hasil = await Api.post(
+      '/blast/file',
+      {'name': file.name, 'base64': base64Encode(bytes)},
+      const Duration(seconds: 60),
+    );
+    final nama = (hasil['file'] ?? file.name).toString();
+    return nama.isEmpty ? file.name : nama;
+  }
+
+  Future<void> _pilihDokumenSama() async {
+    if (_menguploadLampiran) return;
+    try {
+      final hasil = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx'],
+        withData: true,
+      );
+      if (hasil == null || hasil.files.isEmpty) return;
+      setState(() => _menguploadLampiran = true);
+      final nama = await _uploadSatuFile(hasil.files.first);
+      if (!mounted) return;
+      if (nama == null) {
+        tampilPesan(context, 'Dokumen tidak bisa dibaca');
+        return;
+      }
+      setState(() => _fileSama = nama);
+      tampilPesan(context, '$nama siap dilampirkan');
+    } catch (e) {
+      if (mounted) tampilPesan(context, 'Upload dokumen gagal: $e');
+    } finally {
+      if (mounted) setState(() => _menguploadLampiran = false);
+    }
+  }
+
+  Future<void> _pilihDokumenBerbeda() async {
+    if (_menguploadLampiran) return;
+    try {
+      final hasil = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'docx', 'xlsx'],
+        allowMultiple: true,
+        withData: true,
+      );
+      if (hasil == null || hasil.files.isEmpty) return;
+      setState(() => _menguploadLampiran = true);
+      final terupload = <String>[];
+      for (final file in hasil.files) {
+        final nama = await _uploadSatuFile(file);
+        if (nama != null) terupload.add(nama);
+      }
+      if (!mounted) return;
+      setState(() {
+        _filePerPenerima = {..._filePerPenerima, ...terupload}.toList();
+      });
+      tampilPesan(
+        context,
+        '${terupload.length} dokumen terupload untuk dicocokkan per penerima',
+      );
+    } catch (e) {
+      if (mounted) tampilPesan(context, 'Upload dokumen gagal: $e');
+    } finally {
+      if (mounted) setState(() => _menguploadLampiran = false);
+    }
+  }
+
   Future<void> _mulai() async {
-    if (_pesan.text.trim().isEmpty) {
+    if (_pesan.text.trim().isEmpty && _modeLampiran == 'none') {
       tampilPesan(context, 'Pesan blast belum diisi');
+      return;
+    }
+    if (_modeLampiran == 'same' && (_fileSama == null || _fileSama!.isEmpty)) {
+      tampilPesan(context, 'Pilih dokumen yang akan dilampirkan dulu');
+      return;
+    }
+    if (_modeLampiran == 'perContact' && _filePerPenerima.isEmpty) {
+      tampilPesan(context, 'Pilih dokumen per penerima dulu');
       return;
     }
     if (_jumlahPenerima == 0) {
@@ -2772,17 +3247,30 @@ class _BlastTabState extends State<_BlastTab> {
       context,
       'Mulai blast?',
       'Pesan akan dikirim bertahap ke $_jumlahPenerima penerima '
-          'dengan jeda acak anti-banned.',
+          'dengan jeda acak anti-banned.'
+          '${_modeLampiran == 'same' ? '\nLampiran: $_fileSama untuk semua penerima.' : ''}'
+          '${_modeLampiran == 'perContact' ? '\nLampiran berbeda: ${_filePerPenerima.length} file dicocokkan per penerima.' : ''}'
+          '${_aiPauseHours == 0 ? '' : '\nAI diam $_aiPauseHours jam untuk penerima blast.'}',
       'Mulai Blast',
     );
     if (!ya || !mounted) return;
     setState(() => _proses = true);
     try {
       if (!await _simpanPengaturan()) return;
-      final hasil = await Api.post('/blast', {
+      final body = <String, dynamic>{
         'message': _pesan.text.trim(),
         'contactIds': _semuaOptIn ? null : _terpilih.toList(),
-      });
+        'aiPauseHours': _aiPauseHours,
+      };
+      if (_modeLampiran == 'same') {
+        body['attachment'] = {'mode': 'same', 'file': _fileSama};
+      } else if (_modeLampiran == 'perContact') {
+        body['attachment'] = {
+          'mode': 'perContact',
+          'files': _filePerPenerima,
+        };
+      }
+      final hasil = await Api.post('/blast', body);
       if (!mounted) return;
       setState(() => _kampanye = _parseKampanye(hasil));
       tampilPesan(context, 'Blast dimulai ke $_jumlahPenerima penerima');
@@ -2963,6 +3451,148 @@ class _BlastTabState extends State<_BlastTab> {
           'Variabel: {nama} diganti nama kontak. '
           'Spintax: {halo|hai|assalamualaikum} memilih variasi acak '
           'agar pesan tidak identik massal.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 20),
+        judulBagian('Lampiran Dokumen'),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(
+              value: 'none',
+              icon: Icon(Icons.text_snippet_outlined),
+              label: Text('Tanpa'),
+            ),
+            ButtonSegment(
+              value: 'same',
+              icon: Icon(Icons.description_outlined),
+              label: Text('Sama'),
+            ),
+            ButtonSegment(
+              value: 'perContact',
+              icon: Icon(Icons.folder_copy_outlined),
+              label: Text('Berbeda'),
+            ),
+          ],
+          selected: {_modeLampiran},
+          onSelectionChanged: (pilihan) {
+            setState(() => _modeLampiran = pilihan.first);
+          },
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _modeLampiran == 'none'
+              ? 'Tanpa dokumen, hanya pesan teks.'
+              : _modeLampiran == 'same'
+                  ? 'Satu dokumen yang sama untuk semua penerima. '
+                      'Pesan teks di atas menjadi caption dokumen.'
+                  : 'Dokumen berbeda untuk tiap penerima. Pesan teks '
+                      'di atas menjadi caption dokumen.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        if (_modeLampiran == 'same') ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _menguploadLampiran ? null : _pilihDokumenSama,
+            icon: _menguploadLampiran
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.attach_file),
+            label: Text(
+              _fileSama == null ? 'Pilih Dokumen' : 'Ganti Dokumen',
+            ),
+          ),
+          if (_fileSama != null)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.description, color: hijauGelap),
+                title: Text(_fileSama!),
+                subtitle: const Text('Untuk semua penerima'),
+                trailing: IconButton(
+                  tooltip: 'Hapus lampiran',
+                  onPressed: () => setState(() => _fileSama = null),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+            ),
+        ],
+        if (_modeLampiran == 'perContact') ...[
+          const SizedBox(height: 10),
+          Card(
+            color: const Color(0xFFE3F0FC),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.info_outline, color: Color(0xFF1565C0)),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Aturan pencocokan: nama file harus sama dengan nomor '
+                      'penerima, contoh 6281234567890.pdf, atau sama dengan '
+                      'nama kontak, contoh Budi.pdf.',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _menguploadLampiran ? null : _pilihDokumenBerbeda,
+            icon: _menguploadLampiran
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.upload_file),
+            label: const Text('Pilih Banyak Dokumen'),
+          ),
+          if (_filePerPenerima.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${_filePerPenerima.length} dokumen siap dicocokkan:',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            for (final nama in _filePerPenerima)
+              Card(
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.description, color: hijauGelap),
+                  title: Text(nama),
+                  trailing: IconButton(
+                    tooltip: 'Hapus dokumen',
+                    onPressed: () => setState(
+                      () => _filePerPenerima.remove(nama),
+                    ),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+              ),
+          ],
+        ],
+        const SizedBox(height: 20),
+        judulBagian('Balasan AI Setelah Blast'),
+        SegmentedButton<int>(
+          segments: const [
+            ButtonSegment(value: 0, label: Text('Tetap AI')),
+            ButtonSegment(value: 24, label: Text('Diam 24 Jam')),
+            ButtonSegment(value: 72, label: Text('Diam 3 Hari')),
+          ],
+          selected: {_aiPauseHours},
+          onSelectionChanged: (pilihan) {
+            setState(() => _aiPauseHours = pilihan.first);
+          },
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Penerima blast tidak dijawab AI selama masa jeda agar '
+          'admin bisa membalas manual.',
           style: TextStyle(fontSize: 13),
         ),
         const SizedBox(height: 20),
