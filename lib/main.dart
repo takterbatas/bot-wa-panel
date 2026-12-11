@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -16,7 +17,8 @@ const Color hijauTerang = Color(0xFF0B9B4D);
 const Color hijauGelap = Color(0xFF056B3A);
 const String alamatDefault = 'http://127.0.0.1:3030';
 const String pesanManagerMati =
-    'Bot Manager belum berjalan. Buka Termux dan jalankan: '
+    'Bot Manager belum berjalan. Ketuk ikon Pemeriksaan Awal di Beranda '
+    'lalu Aktifkan Sekarang, atau buka Termux dan jalankan: '
     'cd ~/bot-baileys && node manager.js';
 
 Future<void> main() async {
@@ -549,6 +551,374 @@ class KartuError extends StatelessWidget {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Pemeriksaan awal + aktivasi mudah lewat intent resmi Termux.
+// Pengguna awam tidak perlu membuka Termux dan mengetik kode setelah
+// HP mati/restart: cukup ketuk Aktifkan Sekarang di modal pemeriksaan.
+// ---------------------------------------------------------------------------
+
+class HasilPemeriksaan {
+  final bool managerTerhubung;
+  final bool botBerjalan;
+  final bool waTerhubung;
+  final bool kunciTerisi;
+
+  const HasilPemeriksaan({
+    required this.managerTerhubung,
+    required this.botBerjalan,
+    required this.waTerhubung,
+    required this.kunciTerisi,
+  });
+
+  bool get semuaBeres =>
+      managerTerhubung && botBerjalan && waTerhubung && kunciTerisi;
+}
+
+Future<HasilPemeriksaan> periksaAwal() async {
+  var manager = false;
+  var berjalan = false;
+  var wa = false;
+  var kunci = false;
+  try {
+    final status = await Api.get('/status');
+    manager = true;
+    berjalan = status['botRunning'] == true;
+    wa = status['waConnected'] == true;
+    try {
+      final settings = await Api.get('/settings');
+      kunci = settings['hasApiKey'] == true;
+    } catch (e) {
+      // Kunci dianggap belum terisi bila pengaturan tidak terbaca.
+    }
+  } catch (e) {
+    manager = false;
+  }
+  return HasilPemeriksaan(
+    managerTerhubung: manager,
+    botBerjalan: berjalan,
+    waTerhubung: wa,
+    kunciTerisi: kunci,
+  );
+}
+
+/// Menyalakan Bot Manager + bot di Termux lewat intent RUN_COMMAND resmi
+/// Termux, tanpa pengguna mengetik apa pun. Syarat sekali saja di Termux:
+/// allow-external-apps=true di ~/.termux/termux.properties (ada di Panduan
+/// Instalasi) dan izin com.termux.permission.RUN_COMMAND di aplikasi ini.
+Future<void> aktifkanLewatTermux() async {
+  const perintah =
+      'termux-wake-lock; cd ~/bot-baileys && '
+      '(curl -s -m 3 http://127.0.0.1:3030/status >/dev/null || '
+      '(nohup node manager.js > manager.log 2>&1 & sleep 3)); '
+      'curl -s -X POST http://127.0.0.1:3030/start';
+  final intent = AndroidIntent(
+    action: 'com.termux.RUN_COMMAND',
+    package: 'com.termux',
+    arguments: const <String, dynamic>{
+      'com.termux.RUN_COMMAND_PATH':
+          '/data/data/com.termux/files/usr/bin/bash',
+      'com.termux.RUN_COMMAND_WORKDIR': '/data/data/com.termux/files/home',
+      'com.termux.RUN_COMMAND_BACKGROUND': true,
+    },
+    // Termux membaca extra ini dengan getStringArrayExtra, jadi harus
+    // dikirim sebagai array extra, bukan array list biasa.
+    arrayArguments: const <String, List<String>>{
+      'com.termux.RUN_COMMAND_ARGUMENTS': ['-c', perintah],
+    },
+  );
+  await intent.launch();
+}
+
+/// Tampilkan modal Pemeriksaan Awal. Bila [hanyaBilaBelumBeres] true
+/// (dipakai saat aplikasi dibuka), modal tidak tampil bila semua beres.
+Future<void> tampilPemeriksaanAwal(
+  BuildContext context, {
+  bool hanyaBilaBelumBeres = false,
+}) async {
+  HasilPemeriksaan? awal;
+  if (hanyaBilaBelumBeres) {
+    awal = await periksaAwal();
+    if (awal.semuaBeres || !context.mounted) return;
+  }
+  if (!context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => PemeriksaanAwalSheet(hasilAwal: awal),
+  );
+}
+
+class PemeriksaanAwalSheet extends StatefulWidget {
+  final HasilPemeriksaan? hasilAwal;
+
+  const PemeriksaanAwalSheet({super.key, this.hasilAwal});
+
+  @override
+  State<PemeriksaanAwalSheet> createState() => _PemeriksaanAwalSheetState();
+}
+
+class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
+  HasilPemeriksaan? _hasil;
+  bool _memeriksa = true;
+  bool _mengaktifkan = false;
+  String? _pesanGagal;
+  Timer? _timerPolling;
+  int _percobaanPolling = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasil = widget.hasilAwal;
+    _periksa();
+  }
+
+  @override
+  void dispose() {
+    _timerPolling?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _periksa() async {
+    if (mounted) setState(() => _memeriksa = true);
+    final hasil = await periksaAwal();
+    if (!mounted) return;
+    setState(() {
+      _hasil = hasil;
+      _memeriksa = false;
+      if (hasil.managerTerhubung) {
+        _mengaktifkan = false;
+        _pesanGagal = null;
+        _timerPolling?.cancel();
+      }
+    });
+  }
+
+  Future<void> _aktifkan() async {
+    setState(() {
+      _mengaktifkan = true;
+      _pesanGagal = null;
+      _percobaanPolling = 0;
+    });
+    try {
+      await aktifkanLewatTermux();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _mengaktifkan = false;
+        _pesanGagal =
+            'Tidak bisa memerintahkan Termux. Kemungkinan Termux belum '
+            'terinstall atau izin aplikasi luar belum diaktifkan. '
+            'Ikuti Panduan Instalasi, terutama langkah izin sekali saja.';
+      });
+      return;
+    }
+    // Periksa ulang tiap 3 detik sampai Bot Manager terhubung.
+    _timerPolling?.cancel();
+    _timerPolling = Timer.periodic(const Duration(seconds: 3), (_) async {
+      _percobaanPolling++;
+      await _periksa();
+      if (!mounted) return;
+      if (_hasil?.managerTerhubung == true) {
+        _timerPolling?.cancel();
+      } else if (_percobaanPolling >= 10) {
+        // 30 detik belum terhubung: kemungkinan izin sekali saja belum
+        // diaktifkan di Termux (intent terkirim tapi diabaikan Termux).
+        _timerPolling?.cancel();
+        setState(() {
+          _mengaktifkan = false;
+          _pesanGagal =
+              'Bot Manager belum juga terhubung. Kemungkinan izin aplikasi '
+              'luar Termux belum diaktifkan (langkah sekali saja di '
+              'Panduan Instalasi) atau mesin bot belum terpasang.';
+        });
+      }
+    });
+  }
+
+  void _bukaHalaman(Widget halaman) {
+    final nav = Navigator.of(context);
+    nav.pop();
+    nav.push(MaterialPageRoute(builder: (_) => halaman));
+  }
+
+  Widget _baris(
+    String label,
+    bool ok, {
+    String? labelAksi,
+    VoidCallback? onAksi,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Icon(
+            ok ? Icons.check_circle : Icons.cancel_outlined,
+            color: ok ? hijauTerang : Colors.red.shade400,
+            size: 24,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(label, style: const TextStyle(fontSize: 15)),
+          ),
+          if (!ok && labelAksi != null)
+            FilledButton(
+              onPressed: _mengaktifkan ? null : onAksi,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+              ),
+              child: Text(labelAksi),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasil = _hasil;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 2, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.fact_check, color: hijauGelap),
+                SizedBox(width: 10),
+                Text(
+                  'Pemeriksaan Awal',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              hasil != null && hasil.semuaBeres
+                  ? 'Semua beres. Bot siap bekerja.'
+                  : 'Ada yang belum beres. Ketuk tombol di sampingnya, '
+                      'tidak perlu mengetik kode di Termux.',
+              style: const TextStyle(fontSize: 14, height: 1.35),
+            ),
+            const SizedBox(height: 10),
+            if (_memeriksa && hasil == null)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                    SizedBox(width: 10),
+                    Text('Memeriksa...'),
+                  ],
+                ),
+              )
+            else if (hasil != null) ...[
+              _baris(
+                'Bot Manager',
+                hasil.managerTerhubung,
+                labelAksi: 'Aktifkan Sekarang',
+                onAksi: _aktifkan,
+              ),
+              _baris(
+                'Bot Berjalan',
+                hasil.botBerjalan,
+                labelAksi: 'Aktifkan Sekarang',
+                onAksi: _aktifkan,
+              ),
+              _baris(
+                'WhatsApp Terhubung',
+                hasil.waTerhubung,
+                labelAksi: 'Buka Halaman Bot',
+                onAksi: () => _bukaHalaman(const BotPage()),
+              ),
+              _baris(
+                'Kunci API',
+                hasil.kunciTerisi,
+                labelAksi: 'Isi Kunci API',
+                onAksi: () => _bukaHalaman(
+                  const PengaturanPage(tampilKembali: true),
+                ),
+              ),
+            ],
+            if (_mengaktifkan) ...[
+              const SizedBox(height: 10),
+              const Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Mengaktifkan lewat Termux, memeriksa ulang '
+                      'tiap 3 detik...',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (_pesanGagal != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF3E0),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _pesanGagal!,
+                      style: const TextStyle(fontSize: 14, height: 1.35),
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      onPressed: () => _bukaHalaman(const PanduanPage()),
+                      icon: const Icon(Icons.menu_book),
+                      label: const Text('Buka Panduan Instalasi'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Nanti'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _memeriksa ? null : _periksa,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Periksa Ulang'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class BerandaPage extends StatefulWidget {
   const BerandaPage({super.key});
 
@@ -572,6 +942,12 @@ class _BerandaPageState extends State<BerandaPage> {
     super.initState();
     _muat();
     _timer = Timer.periodic(const Duration(seconds: 3), (_) => _muat());
+    // Modal Pemeriksaan Awal: tampil hanya bila ada yang belum beres.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        tampilPemeriksaanAwal(context, hanyaBilaBelumBeres: true);
+      }
+    });
   }
 
   @override
@@ -697,10 +1073,10 @@ class _BerandaPageState extends State<BerandaPage> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                      children: const [
                         Text(
                           'AI WhatsApp Bot Manager',
                           style: TextStyle(
@@ -716,6 +1092,11 @@ class _BerandaPageState extends State<BerandaPage> {
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Pemeriksaan Awal',
+                    icon: const Icon(Icons.fact_check, color: Colors.white),
+                    onPressed: () => tampilPemeriksaanAwal(context),
                   ),
                 ],
               ),
@@ -3208,6 +3589,7 @@ class _LangkahPanduan {
   final String? labelTombol;
   final String? tautan;
   final bool salinPerintah;
+  final String? perintah;
   final String? halamanTujuan;
 
   const _LangkahPanduan({
@@ -3216,6 +3598,7 @@ class _LangkahPanduan {
     this.labelTombol,
     this.tautan,
     this.salinPerintah = false,
+    this.perintah,
     this.halamanTujuan,
   });
 }
@@ -3253,6 +3636,21 @@ class _PanduanPageState extends State<PanduanPage> {
           'dibutuhkan bot secara otomatis.',
       labelTombol: 'Salin Perintah',
       salinPerintah: true,
+    ),
+    _LangkahPanduan(
+      judul: 'Aktifkan Tombol Aktifkan Sekarang (sekali saja)',
+      keterangan:
+          'Langkah ini hanya sekali. Tempel perintah di bawah ini di '
+          'Termux lalu tekan Enter, sesudah itu tutup Termux dan buka '
+          'lagi. Setelah langkah ini, bila HP mati atau restart Anda '
+          'tidak perlu membuka Termux dan mengetik kode lagi: cukup '
+          'buka aplikasi ini dan ketuk Aktifkan Sekarang di modal '
+          'Pemeriksaan Awal.',
+      labelTombol: 'Salin Perintah',
+      salinPerintah: true,
+      perintah:
+          'mkdir -p ~/.termux && echo "allow-external-apps=true" '
+          '>> ~/.termux/termux.properties',
     ),
     _LangkahPanduan(
       judul: 'Buat Kunci AI Gratis',
@@ -3381,8 +3779,10 @@ class _PanduanPageState extends State<PanduanPage> {
     }
   }
 
-  Future<void> _salinPerintah() async {
-    await Clipboard.setData(const ClipboardData(text: _perintahPasang));
+  Future<void> _salinPerintah([String? perintah]) async {
+    await Clipboard.setData(
+      ClipboardData(text: perintah ?? _perintahPasang),
+    );
     if (mounted) {
       tampilPesan(context, 'Perintah tersalin. Tempel di Termux lalu Enter.');
     }
@@ -3468,9 +3868,9 @@ class _PanduanPageState extends State<PanduanPage> {
                         color: const Color(0xFF10231C),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const SelectableText(
-                        _perintahPasang,
-                        style: TextStyle(
+                      child: SelectableText(
+                        langkah.perintah ?? _perintahPasang,
+                        style: const TextStyle(
                           color: Color(0xFFB9F6CA),
                           fontFamily: 'monospace',
                           fontSize: 12.5,
@@ -3484,7 +3884,7 @@ class _PanduanPageState extends State<PanduanPage> {
                     FilledButton.icon(
                       onPressed: () {
                         if (langkah.salinPerintah) {
-                          _salinPerintah();
+                          _salinPerintah(langkah.perintah);
                         } else if (langkah.tautan != null) {
                           _bukaTautan(langkah.tautan!);
                         } else if (langkah.halamanTujuan == 'pengaturan') {
@@ -3576,7 +3976,8 @@ class _PanduanPageState extends State<PanduanPage> {
           ),
           const SizedBox(height: 10),
           Text(
-            'Ikuti langkah 1 sampai 8 berurutan, centang yang sudah '
+            'Ikuti langkah 1 sampai ${_langkah.length} berurutan, '
+            'centang yang sudah '
             'selesai. Selesai: ${_selesai.length} dari ${_langkah.length} langkah.',
             style: const TextStyle(fontSize: 14.5, height: 1.4),
           ),

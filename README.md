@@ -14,15 +14,25 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.7.0)
+## Halaman (v1.8.0)
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 
-- **Beranda** — header AI WhatsApp Bot Manager, kartu status bot dengan
-  switch jalankan/berhentikan, grid menu Bot, Prompt, Knowledge Base, Log,
-  Blast & Jadwal, Menu & Kata Kunci, Panduan Instalasi, Belum Terjawab,
-  Tes Bot, dan Pengaturan.
-- **Panduan Instalasi** — 8 langkah bernomor untuk pengguna awam dengan
+- **Beranda** — header AI WhatsApp Bot Manager (ikon Pemeriksaan Awal di
+  kanan atas), kartu status bot dengan switch jalankan/berhentikan, grid
+  menu Bot, Prompt, Knowledge Base, Log, Blast & Jadwal, Menu & Kata
+  Kunci, Panduan Instalasi, Belum Terjawab, Tes Bot, dan Pengaturan.
+- **Pemeriksaan Awal** — modal yang muncul otomatis saat aplikasi dibuka
+  bila ada yang belum beres (Bot Manager, Bot Berjalan, WhatsApp
+  Terhubung, Kunci API), dan bisa dibuka manual dari ikon di Beranda.
+  Tombol **Aktifkan Sekarang** menyalakan Bot Manager + bot di Termux
+  lewat intent resmi `com.termux.RUN_COMMAND` (plugin
+  `android_intent_plus`, izin `com.termux.permission.RUN_COMMAND`),
+  jadi setelah HP mati/restart pengguna tidak perlu membuka Termux dan
+  mengetik kode. Syarat sekali saja: `allow-external-apps=true` di
+  `~/.termux/termux.properties` (langkah di Panduan Instalasi). Modal
+  memeriksa ulang tiap 3 detik setelah Aktifkan ditekan.
+- **Panduan Instalasi** — 9 langkah bernomor untuk pengguna awam dengan
   checklist tersimpan, tombol buka tautan F-Droid/Google AI Studio,
   tombol salin satu perintah pemasangan Termux, tombol menuju
   Pengaturan/Bot, dan kartu status otomatis (Bot Manager, bot berjalan,
