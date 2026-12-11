@@ -1,60 +1,242 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
+const Color hijauWa = Color(0xFF128C7E);
+const Color hijauTerang = Color(0xFF0B9B4D);
+const Color hijauGelap = Color(0xFF056B3A);
+const String alamatDefault = 'http://127.0.0.1:3030';
+const String pesanManagerMati =
+    'Bot Manager belum berjalan. Buka Termux dan jalankan: '
+    'cd ~/bot-baileys && node manager.js';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Api.muatAlamat();
   runApp(const BotWaPanelApp());
 }
 
-/// Klien Bot Manager yang berjalan di Termux HP yang sama.
-class BotApi {
-  static const String baseUrl = 'http://127.0.0.1:3030';
-  static const Duration timeout = Duration(seconds: 5);
+/// Klien HTTP ke Bot Manager. Alamat server disimpan lokal dan bisa diganti
+/// di halaman Pengaturan, jadi backend boleh pindah perangkat.
+class Api {
+  static String baseUrl = alamatDefault;
 
-  static Future<Map<String, dynamic>> getJson(String path) async {
-    final response = await http.get(Uri.parse('$baseUrl$path')).timeout(timeout);
-    return _decode(response);
+  static Future<void> muatAlamat() async {
+    final prefs = await SharedPreferences.getInstance();
+    baseUrl = prefs.getString('server_url') ?? alamatDefault;
   }
 
-  static Future<Map<String, dynamic>> postJson(String path) async {
-    final response = await http
-        .post(Uri.parse('$baseUrl$path'),
-            headers: {'Content-Type': 'application/json'}, body: '{}')
-        .timeout(timeout);
-    return _decode(response);
+  static Future<void> simpanAlamat(String alamat) async {
+    baseUrl = alamat.trim().replaceAll(RegExp(r'/+$'), '');
+    if (baseUrl.isEmpty) baseUrl = alamatDefault;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('server_url', baseUrl);
   }
 
-  static Future<Map<String, dynamic>> putJson(
-      String path, Map<String, dynamic> body) async {
-    final response = await http
-        .put(Uri.parse('$baseUrl$path'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(body))
-        .timeout(timeout);
-    return _decode(response);
-  }
+  static Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
-  static Map<String, dynamic> _decode(http.Response response) {
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('Bot Manager menjawab HTTP ${response.statusCode}');
+  static Map<String, dynamic> _decode(http.Response res) {
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Server menjawab HTTP ${res.statusCode}');
     }
-    if (response.body.trim().isEmpty) return <String, dynamic>{};
-    final decoded = jsonDecode(response.body);
-    if (decoded is Map<String, dynamic>) return decoded;
+    final data = jsonDecode(res.body);
+    if (data is Map<String, dynamic>) return data;
     return <String, dynamic>{};
+  }
+
+  static Future<Map<String, dynamic>> get(String path) async {
+    final res = await http.get(_uri(path)).timeout(const Duration(seconds: 5));
+    return _decode(res);
+  }
+
+  static Future<Map<String, dynamic>> post(
+    String path, [
+    Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 5),
+  ]) async {
+    final res = await http
+        .post(
+          _uri(path),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body ?? <String, dynamic>{}),
+        )
+        .timeout(timeout);
+    return _decode(res);
+  }
+
+  static Future<Map<String, dynamic>> put(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final res = await http
+        .put(
+          _uri(path),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 5));
+    return _decode(res);
+  }
+
+  static Future<Map<String, dynamic>> delete(String path) async {
+    final res =
+        await http.delete(_uri(path)).timeout(const Duration(seconds: 5));
+    return _decode(res);
   }
 }
 
-const String pesanManagerMati =
-    'Bot Manager belum berjalan. Buka Termux dan jalankan:\n'
-    'cd ~/bot-baileys && node manager.js';
+class StatusBot {
+  final bool botRunning;
+  final bool waConnected;
+  final String? pairingCode;
+  final String waNumber;
+  final int? connectedAt;
+  final int totalMessages;
 
-void tampilkanPesan(BuildContext context, String pesan) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(pesan)));
+  StatusBot({
+    required this.botRunning,
+    required this.waConnected,
+    required this.pairingCode,
+    required this.waNumber,
+    required this.connectedAt,
+    required this.totalMessages,
+  });
+
+  factory StatusBot.fromJson(Map<String, dynamic> json) {
+    return StatusBot(
+      botRunning: json['botRunning'] == true,
+      waConnected: json['waConnected'] == true,
+      pairingCode: json['pairingCode'] as String?,
+      waNumber: (json['waNumber'] ?? '').toString(),
+      connectedAt: (json['connectedAt'] as num?)?.toInt(),
+      totalMessages: (json['totalMessages'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ChatItem {
+  final int time;
+  final String from;
+  final String direction;
+  final String text;
+
+  ChatItem({
+    required this.time,
+    required this.from,
+    required this.direction,
+    required this.text,
+  });
+
+  factory ChatItem.fromJson(Map<String, dynamic> json) {
+    return ChatItem(
+      time: (json['time'] as num?)?.toInt() ?? 0,
+      from: (json['from'] ?? '').toString(),
+      direction: (json['direction'] ?? 'in').toString(),
+      text: (json['text'] ?? '').toString(),
+    );
+  }
+
+  bool get masuk => direction != 'out';
+}
+
+class KbFile {
+  final String name;
+  final int size;
+
+  KbFile({required this.name, required this.size});
+
+  factory KbFile.fromJson(Map<String, dynamic> json) {
+    return KbFile(
+      name: (json['name'] ?? '').toString(),
+      size: (json['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+String formatNomor(String nomor) {
+  final digit = nomor.replaceAll(RegExp(r'\D'), '');
+  if (digit.isEmpty) return '-';
+  return '+$digit';
+}
+
+String formatUkuran(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
+String duaDigit(int n) => n.toString().padLeft(2, '0');
+
+String formatJam(int epochMs) {
+  final t = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  return '${duaDigit(t.hour)}:${duaDigit(t.minute)}';
+}
+
+String formatTanggalJam(int epochMs) {
+  const bulan = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+  final t = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  return '${t.day} ${bulan[t.month - 1]} ${t.year}, ${formatJam(epochMs)}';
+}
+
+String formatDurasi(int? connectedAt) {
+  if (connectedAt == null) return '-';
+  final d = DateTime.now().difference(
+    DateTime.fromMillisecondsSinceEpoch(connectedAt),
+  );
+  if (d.inMinutes < 1) return 'baru saja';
+  if (d.inHours < 1) return '${d.inMinutes} menit';
+  if (d.inDays < 1) return '${d.inHours} jam ${d.inMinutes % 60} menit';
+  return '${d.inDays} hari ${d.inHours % 24} jam';
+}
+
+void tampilPesan(BuildContext context, String pesan) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(pesan)),
+  );
+}
+
+Future<bool> konfirmasi(
+  BuildContext context,
+  String judul,
+  String isi,
+  String tombolYa,
+) async {
+  final hasil = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(judul),
+      content: Text(isi),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(tombolYa),
+        ),
+      ],
+    ),
+  );
+  return hasil == true;
 }
 
 class BotWaPanelApp extends StatelessWidget {
@@ -63,37 +245,45 @@ class BotWaPanelApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF128C7E),
+      seedColor: hijauWa,
       brightness: Brightness.light,
     );
-    final darkScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF128C7E),
-      brightness: Brightness.dark,
-    );
-    ThemeData tema(ColorScheme colors) {
-      return ThemeData(
+    return MaterialApp(
+      title: 'AI WhatsApp Bot Manager',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: scheme,
         useMaterial3: true,
-        colorScheme: colors,
+        scaffoldBackgroundColor: const Color(0xFFF6F8F7),
         cardTheme: CardThemeData(
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: colors.outlineVariant),
+            side: BorderSide(color: scheme.outlineVariant),
           ),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            minimumSize: const Size(64, 48),
+            minimumSize: const Size.fromHeight(52),
+            backgroundColor: hijauTerang,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            minimumSize: const Size(64, 48),
+            minimumSize: const Size.fromHeight(52),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -101,85 +291,51 @@ class BotWaPanelApp extends StatelessWidget {
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
           ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 14,
+          ),
         ),
-      );
-    }
-
-    return MaterialApp(
-      title: 'Bot WA Panel',
-      debugShowCheckedModeBanner: false,
-      theme: tema(scheme),
-      darkTheme: tema(darkScheme),
-      home: const HalamanUtama(),
+      ),
+      home: const HomeShell(),
     );
   }
 }
 
-class HalamanUtama extends StatefulWidget {
-  const HalamanUtama({super.key});
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
 
   @override
-  State<HalamanUtama> createState() => _HalamanUtamaState();
+  State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HalamanUtamaState extends State<HalamanUtama> {
-  int _indeks = 0;
-
-  static const List<String> _judul = [
-    'Bot',
-    'Prompt',
-    'Knowledge Base',
-    'Log',
-    'Pengaturan',
-  ];
+class _HomeShellState extends State<HomeShell> {
+  int _index = 0;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_judul[_indeks])),
       body: IndexedStack(
-        index: _indeks,
+        index: _index,
         children: const [
-          HalamanBot(),
-          HalamanEditor(
-            endpoint: '/prompt',
-            petunjuk:
-                'Tulis instruksi untuk AI di sini: bot berperan sebagai apa, '
-                'gaya bahasanya bagaimana, dan aturan menjawabnya.',
-          ),
-          HalamanEditor(
-            endpoint: '/knowledge',
-            petunjuk:
-                'Tulis semua data dan fakta yang boleh dipakai AI untuk '
-                'menjawab. Ganti isinya untuk mengubah bot jadi apa pun.',
-          ),
-          HalamanLog(),
-          HalamanPengaturan(),
+          BerandaPage(),
+          LogPage(tampilKembali: false),
+          PengaturanPage(tampilKembali: false),
         ],
       ),
       bottomNavigationBar: NavigationBar(
         height: 80,
-        selectedIndex: _indeks,
-        onDestinationSelected: (i) => setState(() => _indeks = i),
+        selectedIndex: _index,
+        onDestinationSelected: (i) => setState(() => _index = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.smart_toy_outlined),
-            selectedIcon: Icon(Icons.smart_toy),
-            label: 'Bot',
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Beranda',
           ),
           NavigationDestination(
-            icon: Icon(Icons.psychology_outlined),
-            selectedIcon: Icon(Icons.psychology),
-            label: 'Prompt',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
-            label: 'Knowledge',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.terminal_outlined),
-            selectedIcon: Icon(Icons.terminal),
+            icon: Icon(Icons.chat_bubble_outline),
+            selectedIcon: Icon(Icons.chat_bubble),
             label: 'Log',
           ),
           NavigationDestination(
@@ -193,35 +349,48 @@ class _HalamanUtamaState extends State<HalamanUtama> {
   }
 }
 
-/// Tampilan error bersama: pesan jelas + tombol Coba Lagi.
-class TampilanError extends StatelessWidget {
-  const TampilanError({super.key, required this.pesan, required this.onRetry});
+AppBar appBarHijau(String judul, {List<Widget>? actions}) {
+  return AppBar(
+    title: Text(
+      judul,
+      style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+    ),
+    backgroundColor: hijauTerang,
+    foregroundColor: Colors.white,
+    actions: actions,
+  );
+}
 
+class KartuError extends StatelessWidget {
   final String pesan;
-  final VoidCallback onRetry;
+  final VoidCallback onCobaLagi;
+
+  const KartuError({super.key, required this.pesan, required this.onCobaLagi});
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return Card(
+      color: const Color(0xFFFFF3E0),
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.cloud_off_outlined,
-              size: 56,
-              color: Theme.of(context).colorScheme.error,
+            Row(
+              children: [
+                const Icon(Icons.cloud_off, color: Color(0xFFE65100)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    pesan,
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            SelectableText(
-              pesan,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: onRetry,
+              onPressed: onCobaLagi,
               icon: const Icon(Icons.refresh),
               label: const Text('Coba Lagi'),
             ),
@@ -232,28 +401,24 @@ class TampilanError extends StatelessWidget {
   }
 }
 
-class HalamanBot extends StatefulWidget {
-  const HalamanBot({super.key});
+class BerandaPage extends StatefulWidget {
+  const BerandaPage({super.key});
 
   @override
-  State<HalamanBot> createState() => _HalamanBotState();
+  State<BerandaPage> createState() => _BerandaPageState();
 }
 
-class _HalamanBotState extends State<HalamanBot> {
-  Timer? _timer;
-  bool _memuat = true;
-  bool _sibuk = false;
+class _BerandaPageState extends State<BerandaPage> {
+  StatusBot? _status;
   String? _error;
-  bool _botRunning = false;
-  bool _waConnected = false;
-  String? _pairingCode;
+  Timer? _timer;
+  bool _aksiBerjalan = false;
 
   @override
   void initState() {
     super.initState();
-    _muatStatus();
-    _timer = Timer.periodic(
-        const Duration(seconds: 3), (_) => _muatStatus(diam: true));
+    _muat();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _muat());
   }
 
   @override
@@ -262,243 +427,650 @@ class _HalamanBotState extends State<HalamanBot> {
     super.dispose();
   }
 
-  Future<void> _muatStatus({bool diam = false}) async {
+  Future<void> _muat() async {
     try {
-      final data = await BotApi.getJson('/status');
+      final data = await Api.get('/status');
       if (!mounted) return;
       setState(() {
-        _botRunning = data['botRunning'] == true;
-        _waConnected = data['waConnected'] == true;
-        final kode = data['pairingCode'];
-        _pairingCode = (kode is String && kode.isNotEmpty) ? kode : null;
+        _status = StatusBot.fromJson(data);
         _error = null;
-        _memuat = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = pesanManagerMati;
-        _memuat = false;
-      });
+      setState(() => _error = pesanManagerMati);
     }
   }
 
-  Future<void> _aksi(String path, String pesanSukses) async {
-    setState(() => _sibuk = true);
+  Future<void> _toggleBot(bool nyalakan) async {
+    if (_aksiBerjalan) return;
+    setState(() => _aksiBerjalan = true);
     try {
-      await BotApi.postJson(path);
-      if (!mounted) return;
-      tampilkanPesan(context, pesanSukses);
-      await _muatStatus(diam: true);
-    } catch (_) {
-      if (!mounted) return;
-      tampilkanPesan(context, 'Gagal. Periksa Bot Manager di Termux.');
+      await Api.post(nyalakan ? '/start' : '/stop');
+      await _muat();
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
     } finally {
-      if (mounted) setState(() => _sibuk = false);
+      if (mounted) setState(() => _aksiBerjalan = false);
     }
   }
 
-  Future<void> _konfirmasiBerhenti() async {
-    final ya = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Berhentikan bot?'),
-        content: const Text(
-            'Bot tidak akan membalas pesan sampai dijalankan lagi.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Berhentikan'),
-          ),
-        ],
-      ),
-    );
-    if (ya == true) {
-      await _aksi('/stop', 'Bot dihentikan.');
-    }
-  }
-
-  Widget _kartuStatus({
-    required IconData ikon,
-    required String judul,
-    required String nilai,
-    required bool aktif,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor:
-                  aktif ? colors.primaryContainer : colors.surfaceContainerHighest,
-              child: Icon(ikon,
-                  color: aktif ? colors.primary : colors.onSurfaceVariant),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(judul, style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 2),
-                  Text(nilai, style: Theme.of(context).textTheme.bodyMedium),
-                ],
-              ),
-            ),
-            Icon(
-              aktif ? Icons.check_circle : Icons.cancel_outlined,
-              color: aktif ? colors.primary : colors.outline,
-            ),
-          ],
-        ),
-      ),
+  void _buka(Widget halaman) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => halaman),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_memuat) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null) {
-      return TampilanError(pesan: _error!, onRetry: _muatStatus);
-    }
+    final status = _status;
+    final aktif = status?.botRunning ?? false;
+    final terhubung = status?.waConnected ?? false;
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [hijauGelap, hijauTerang],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+              child: Column(
+                children: [
+                  Container(
+                    width: 84,
+                    height: 84,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.smart_toy,
+                      size: 48,
+                      color: hijauGelap,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'AI WhatsApp Bot Manager',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Satu Mesin, Banyak Kemungkinan',
+                    style: TextStyle(color: Colors.white, fontSize: 15),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: Column(
+            children: [
+              if (_error != null && status == null) ...[
+                KartuError(pesan: _error!, onCobaLagi: _muat),
+                const SizedBox(height: 14),
+              ],
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 24,
+                        backgroundColor:
+                            aktif ? hijauTerang : Colors.grey.shade400,
+                        child: Icon(
+                          aktif ? Icons.check : Icons.power_settings_new,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              aktif ? 'Bot Aktif' : 'Bot Tidak Aktif',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              terhubung
+                                  ? 'Terhubung ke WhatsApp'
+                                  : 'Belum terhubung ke WhatsApp',
+                              style: TextStyle(
+                                color: Colors.grey.shade700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: aktif,
+                        onChanged: _aksiBerjalan ? null : _toggleBot,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 1.12,
+                children: [
+                  _MenuKartu(
+                    ikon: Icons.smart_toy,
+                    warna: const Color(0xFF1565C0),
+                    latar: const Color(0xFFE3F0FC),
+                    judul: 'Bot',
+                    subjudul: 'Status &\nKontrol',
+                    onTap: () => _buka(const BotPage()),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.forum,
+                    warna: const Color(0xFF1976D2),
+                    latar: const Color(0xFFE3F0FC),
+                    judul: 'Prompt',
+                    subjudul: 'Instruksi AI',
+                    onTap: () => _buka(const PromptPage()),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.storage,
+                    warna: const Color(0xFF7B1FA2),
+                    latar: const Color(0xFFF3E8FA),
+                    judul: 'Knowledge Base',
+                    subjudul: 'Sumber Pengetahuan',
+                    onTap: () => _buka(const KnowledgePage()),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.description,
+                    warna: hijauGelap,
+                    latar: const Color(0xFFE2F4E6),
+                    judul: 'Log',
+                    subjudul: 'Riwayat Chat',
+                    onTap: () => _buka(const LogPage(tampilKembali: true)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Card(
+                color: const Color(0xFFEAF1F8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => _buka(const PengaturanPage(tampilKembali: true)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 18,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.settings,
+                          size: 36,
+                          color: Color(0xFF546E7A),
+                        ),
+                        const SizedBox(width: 16),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Pengaturan',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'API, Model & Konfigurasi',
+                              style: TextStyle(color: Colors.grey.shade700),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
 
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+class _MenuKartu extends StatelessWidget {
+  final IconData ikon;
+  final Color warna;
+  final Color latar;
+  final String judul;
+  final String subjudul;
+  final VoidCallback onTap;
+
+  const _MenuKartu({
+    required this.ikon,
+    required this.warna,
+    required this.latar,
+    required this.judul,
+    required this.subjudul,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: latar,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(ikon, size: 42, color: warna),
+              const SizedBox(height: 10),
+              Text(
+                judul,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subjudul,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade800, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class BotPage extends StatefulWidget {
+  const BotPage({super.key});
+
+  @override
+  State<BotPage> createState() => _BotPageState();
+}
+
+class _BotPageState extends State<BotPage> {
+  StatusBot? _status;
+  String? _error;
+  Timer? _timer;
+  bool _aksiBerjalan = false;
+  bool _tampilKode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _muat());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    try {
+      final data = await Api.get('/status');
+      if (!mounted) return;
+      setState(() {
+        _status = StatusBot.fromJson(data);
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = pesanManagerMati);
+    }
+  }
+
+  Future<void> _aksi(String path, String pesanSukses) async {
+    if (_aksiBerjalan) return;
+    setState(() => _aksiBerjalan = true);
+    try {
+      await Api.post(path);
+      if (mounted) tampilPesan(context, pesanSukses);
+      await _muat();
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _aksiBerjalan = false);
+    }
+  }
+
+  Future<void> _hubungkan() async {
+    setState(() => _tampilKode = true);
+    await _aksi('/pairing', 'Meminta kode pairing...');
+  }
+
+  Future<void> _hentikan() async {
+    final yakin = await konfirmasi(
+      context,
+      'Hentikan Bot?',
+      'Bot akan berhenti membalas pesan sampai dijalankan lagi.',
+      'Hentikan',
+    );
+    if (yakin) await _aksi('/stop', 'Bot dihentikan');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    final aktif = status?.botRunning ?? false;
+    final terhubung = status?.waConnected ?? false;
+    final kode = status?.pairingCode;
+    return Scaffold(
+      appBar: appBarHijau('Bot'),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
         children: [
-          _kartuStatus(
-            ikon: Icons.smart_toy_outlined,
-            judul: 'Mesin Bot',
-            nilai: _botRunning ? 'Berjalan' : 'Berhenti',
-            aktif: _botRunning,
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF25D366),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.chat,
+                      color: Colors.white,
+                      size: 40,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'WhatsApp Bot',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Kelola koneksi dan\nstatus bot Anda',
+                          style: TextStyle(fontSize: 15),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
-          _kartuStatus(
-            ikon: Icons.chat_outlined,
-            judul: 'WhatsApp',
-            nilai: _waConnected ? 'Terhubung' : 'Belum terhubung',
-            aktif: _waConnected,
+          const SizedBox(height: 14),
+          if (_error != null && status == null) ...[
+            KartuError(pesan: _error!, onCobaLagi: _muat),
+            const SizedBox(height: 14),
+          ],
+          Card(
+            color: terhubung
+                ? const Color(0xFFE2F4E6)
+                : const Color(0xFFFFF3E0),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor:
+                        terhubung ? hijauTerang : Colors.orange.shade700,
+                    child: Icon(
+                      terhubung ? Icons.check : Icons.link_off,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          terhubung
+                              ? 'Status: Aktif'
+                              : (aktif
+                                  ? 'Status: Menunggu Koneksi'
+                                  : 'Status: Tidak Aktif'),
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          terhubung && status?.connectedAt != null
+                              ? 'Terhubung pada: ${formatTanggalJam(status!.connectedAt!)}'
+                              : 'WhatsApp belum terhubung',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.signal_cellular_alt, color: hijauGelap),
+                ],
+              ),
+            ),
           ),
-          if (_pairingCode != null) ...[
-            const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: _aksiBerjalan ? null : _hubungkan,
+            icon: const Icon(Icons.link),
+            label: const Text('Hubungkan WhatsApp'),
+          ),
+          if (_tampilKode) ...[
+            const SizedBox(height: 14),
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(18),
                 child: Column(
                   children: [
-                    Text('Kode Pairing WhatsApp',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      _pairingCode!,
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineLarge
-                          ?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 4,
-                          ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Masukkan kode ini di WhatsApp: Pengaturan > '
-                      'Perangkat tertaut > Tautkan perangkat > '
-                      'Tautkan dengan nomor telepon.',
-                      textAlign: TextAlign.center,
-                    ),
+                    if (terhubung) ...[
+                      const Icon(
+                        Icons.check_circle,
+                        color: hijauTerang,
+                        size: 44,
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'WhatsApp sudah terhubung.',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ] else if (kode != null && kode.isNotEmpty) ...[
+                      const Text(
+                        'Kode pairing Anda:',
+                        style: TextStyle(fontSize: 15),
+                      ),
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        kode,
+                        style: const TextStyle(
+                          fontSize: 38,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 4,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Di WhatsApp: Pengaturan > Perangkat tertaut > '
+                        'Tautkan perangkat > Tautkan dengan nomor telepon, '
+                        'lalu masukkan kode ini.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: kode));
+                          tampilPesan(context, 'Kode pairing disalin');
+                        },
+                        icon: const Icon(Icons.copy),
+                        label: const Text('Salin Kode'),
+                      ),
+                    ] else ...[
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Meminta kode pairing, tunggu sebentar...',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
           ],
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: _sibuk || _waConnected
-                ? null
-                : () => _aksi('/pairing',
-                    'Kode pairing dibuat. Lihat kode di atas, lalu masukkan di WhatsApp.'),
-            icon: const Icon(Icons.link),
-            label: const Text('Hubungkan WhatsApp'),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: (_aksiBerjalan || !aktif) ? null : _hentikan,
+            icon: const Icon(Icons.stop),
+            label: const Text('Hentikan Bot'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.red.shade700,
+              backgroundColor: const Color(0xFFFFEBEE),
+              side: BorderSide(color: Colors.red.shade300),
+            ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: _sibuk || _botRunning
-                      ? null
-                      : () => _aksi('/start', 'Bot dijalankan.'),
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Jalankan'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _sibuk || !_botRunning ? null : _konfirmasiBerhenti,
-                  icon: const Icon(Icons.stop),
-                  label: const Text('Berhentikan'),
-                ),
-              ),
-            ],
+          FilledButton.icon(
+            onPressed: _aksiBerjalan
+                ? null
+                : () => _aksi('/start', 'Bot dijalankan'),
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Jalankan Bot'),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: _sibuk
+            onPressed: _aksiBerjalan
                 ? null
-                : () => _aksi('/restart', 'Bot dimulai ulang.'),
+                : () => _aksi('/restart', 'Bot direstart'),
             icon: const Icon(Icons.restart_alt),
-            label: const Text('Restart'),
+            label: const Text('Restart Bot'),
           ),
-          if (_sibuk) ...[
-            const SizedBox(height: 16),
-            const Center(child: CircularProgressIndicator()),
-          ],
+          const SizedBox(height: 24),
+          const Text(
+            'Informasi Koneksi',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 12),
+          _BarisInfo(
+            ikon: Icons.phone,
+            label: 'Nomor WhatsApp',
+            nilai: formatNomor(status?.waNumber ?? ''),
+          ),
+          _BarisInfo(
+            ikon: Icons.schedule,
+            label: 'Durasi Aktif',
+            nilai: terhubung ? formatDurasi(status?.connectedAt) : '-',
+          ),
+          _BarisInfo(
+            ikon: Icons.chat_bubble_outline,
+            label: 'Total Pesan',
+            nilai: '${status?.totalMessages ?? 0} pesan',
+          ),
         ],
       ),
     );
   }
 }
 
-/// Editor teks bebas satu halaman penuh, dipakai Prompt dan Knowledge Base.
-class HalamanEditor extends StatefulWidget {
-  const HalamanEditor({
-    super.key,
-    required this.endpoint,
-    required this.petunjuk,
+class _BarisInfo extends StatelessWidget {
+  final IconData ikon;
+  final String label;
+  final String nilai;
+
+  const _BarisInfo({
+    required this.ikon,
+    required this.label,
+    required this.nilai,
   });
 
-  final String endpoint;
-  final String petunjuk;
-
   @override
-  State<HalamanEditor> createState() => _HalamanEditorState();
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          Icon(ikon, size: 22, color: Colors.grey.shade800),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 150,
+            child: Text(label, style: const TextStyle(fontSize: 15)),
+          ),
+          const Text(':  '),
+          Expanded(
+            child: Text(
+              nilai,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _HalamanEditorState extends State<HalamanEditor> {
+class PromptPage extends StatefulWidget {
+  const PromptPage({super.key});
+
+  @override
+  State<PromptPage> createState() => _PromptPageState();
+}
+
+class _PromptPageState extends State<PromptPage> {
   final TextEditingController _controller = TextEditingController();
   bool _memuat = true;
   bool _menyimpan = false;
   String? _error;
-  String _teksAwal = '';
-
-  bool get _berubah => _controller.text != _teksAwal;
 
   @override
   void initState() {
     super.initState();
-    _controller.addListener(() {
-      if (mounted) setState(() {});
-    });
+    _controller.addListener(() => setState(() {}));
     _muat();
   }
 
@@ -514,58 +1086,25 @@ class _HalamanEditorState extends State<HalamanEditor> {
       _error = null;
     });
     try {
-      final data = await BotApi.getJson(widget.endpoint);
+      final data = await Api.get('/prompt');
       if (!mounted) return;
-      final teks = data['text'] is String ? data['text'] as String : '';
-      setState(() {
-        _controller.text = teks;
-        _teksAwal = teks;
-        _memuat = false;
-      });
-    } catch (_) {
+      _controller.text = (data['text'] ?? '').toString();
+    } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = pesanManagerMati;
-        _memuat = false;
-      });
+      setState(() => _error = pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _memuat = false);
     }
-  }
-
-  Future<void> _muatUlang() async {
-    if (_berubah) {
-      final ya = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Buang perubahan?'),
-          content: const Text(
-              'Perubahan yang belum disimpan akan hilang bila dimuat ulang.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Muat Ulang'),
-            ),
-          ],
-        ),
-      );
-      if (ya != true) return;
-    }
-    await _muat();
   }
 
   Future<void> _simpan() async {
+    if (_menyimpan) return;
     setState(() => _menyimpan = true);
     try {
-      await BotApi.putJson(widget.endpoint, {'text': _controller.text});
-      if (!mounted) return;
-      setState(() => _teksAwal = _controller.text);
-      tampilkanPesan(context, 'Tersimpan. Bot langsung memakai yang baru.');
-    } catch (_) {
-      if (!mounted) return;
-      tampilkanPesan(context, 'Gagal menyimpan. Periksa Bot Manager di Termux.');
+      await Api.put('/prompt', {'text': _controller.text});
+      if (mounted) tampilPesan(context, 'Prompt tersimpan');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
     } finally {
       if (mounted) setState(() => _menyimpan = false);
     }
@@ -573,61 +1112,721 @@ class _HalamanEditorState extends State<HalamanEditor> {
 
   @override
   Widget build(BuildContext context) {
-    if (_memuat) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null) {
-      return TampilanError(pesan: _error!, onRetry: _muat);
-    }
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.petunjuk,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+    return Scaffold(
+      appBar: appBarHijau(
+        'Prompt',
+        actions: [
+          IconButton(
+            tooltip: 'Simpan',
+            onPressed: _menyimpan ? null : _simpan,
+            icon: const Icon(Icons.save),
+          ),
+        ],
+      ),
+      body: _memuat
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_error != null) ...[
+                    KartuError(pesan: _error!, onCobaLagi: _muat),
+                    const SizedBox(height: 14),
+                  ],
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE3F0FC),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info, color: Color(0xFF1565C0)),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Prompt berisi instruksi untuk AI, tentang peran, '
+                            'gaya bahasa dan aturan menjawab.',
+                            style: TextStyle(
+                              color: Color(0xFF0D47A1),
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                expands: true,
-                maxLines: null,
-                minLines: null,
-                textAlignVertical: TextAlignVertical.top,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  hintText: 'Tulis di sini…',
-                  alignLabelWithHint: true,
-                ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Instruksi Prompt',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      expands: true,
+                      maxLines: null,
+                      minLines: null,
+                      textAlignVertical: TextAlignVertical.top,
+                      decoration: const InputDecoration(
+                        hintText: 'Tulis instruksi untuk AI di sini...',
+                        alignLabelWithHint: true,
+                      ),
+                      style: const TextStyle(fontSize: 16, height: 1.45),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '${_controller.text.length} / 2000',
+                      style: TextStyle(color: Colors.grey.shade700),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: _menyimpan ? null : _simpan,
+                    icon: const Icon(Icons.save),
+                    label: Text(_menyimpan ? 'Menyimpan...' : 'Simpan Prompt'),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _menyimpan ? null : _muatUlang,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Muat Ulang'),
+    );
+  }
+}
+
+class KnowledgePage extends StatefulWidget {
+  const KnowledgePage({super.key});
+
+  @override
+  State<KnowledgePage> createState() => _KnowledgePageState();
+}
+
+class _KnowledgePageState extends State<KnowledgePage> {
+  final TextEditingController _controller = TextEditingController();
+  List<KbFile> _files = [];
+  bool _memuat = true;
+  bool _menyimpan = false;
+  bool _mengupload = false;
+  String? _error;
+  String _mode = 'editor';
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    setState(() {
+      _memuat = true;
+      _error = null;
+    });
+    try {
+      final data = await Api.get('/knowledge');
+      final fileData = await Api.get('/knowledge/files');
+      if (!mounted) return;
+      _controller.text = (data['text'] ?? '').toString();
+      final daftar = (fileData['files'] as List?) ?? [];
+      setState(() {
+        _files = daftar
+            .whereType<Map<String, dynamic>>()
+            .map(KbFile.fromJson)
+            .toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  Future<void> _muatFiles() async {
+    try {
+      final fileData = await Api.get('/knowledge/files');
+      if (!mounted) return;
+      final daftar = (fileData['files'] as List?) ?? [];
+      setState(() {
+        _files = daftar
+            .whereType<Map<String, dynamic>>()
+            .map(KbFile.fromJson)
+            .toList();
+      });
+    } catch (e) {
+      // Daftar file gagal dimuat tidak menghalangi editor.
+    }
+  }
+
+  Future<void> _simpanIndeksUlang() async {
+    if (_menyimpan) return;
+    setState(() => _menyimpan = true);
+    try {
+      await Api.put('/knowledge', {'text': _controller.text});
+      final hasil = await Api.post('/knowledge/reindex');
+      if (!mounted) return;
+      final chunks = (hasil['chunks'] as num?)?.toInt();
+      tampilPesan(
+        context,
+        chunks == null
+            ? 'Knowledge base tersimpan dan diindeks ulang'
+            : 'Tersimpan, $chunks potongan pengetahuan terindeks',
+      );
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _menyimpan = false);
+    }
+  }
+
+  Future<void> _upload() async {
+    setState(() => _mode = 'upload');
+    if (_mengupload) return;
+    try {
+      final hasil = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['txt', 'md', 'csv', 'json', 'pdf'],
+        withData: true,
+      );
+      if (hasil == null || hasil.files.isEmpty) return;
+      final file = hasil.files.first;
+      final bytes = file.bytes;
+      if (bytes == null) {
+        if (mounted) tampilPesan(context, 'File tidak bisa dibaca');
+        return;
+      }
+      setState(() => _mengupload = true);
+      final respons = await Api.post(
+        '/knowledge/upload',
+        {'name': file.name, 'base64': base64Encode(bytes)},
+        const Duration(seconds: 30),
+      );
+      if (!mounted) return;
+      final chars = (respons['chars'] as num?)?.toInt();
+      tampilPesan(
+        context,
+        chars == null
+            ? '${file.name} terupload'
+            : '${file.name} terupload, $chars karakter masuk knowledge base',
+      );
+      await _muatFiles();
+      final data = await Api.get('/knowledge');
+      if (!mounted) return;
+      _controller.text = (data['text'] ?? '').toString();
+    } catch (e) {
+      if (mounted) tampilPesan(context, 'Upload gagal: $e');
+    } finally {
+      if (mounted) setState(() => _mengupload = false);
+    }
+  }
+
+  Future<void> _paste() async {
+    setState(() => _mode = 'paste');
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final teks = data?.text ?? '';
+    if (teks.isEmpty) {
+      if (mounted) tampilPesan(context, 'Clipboard kosong');
+      return;
+    }
+    final sekarang = _controller.text;
+    _controller.text =
+        sekarang.isEmpty ? teks : '$sekarang\n\n$teks';
+    _controller.selection = TextSelection.collapsed(
+      offset: _controller.text.length,
+    );
+    if (mounted) {
+      tampilPesan(context, 'Teks ditempel ke editor, jangan lupa simpan');
+    }
+  }
+
+  Future<void> _hapusFile(KbFile file) async {
+    final yakin = await konfirmasi(
+      context,
+      'Hapus file?',
+      '${file.name} akan dihapus dari daftar knowledge base.',
+      'Hapus',
+    );
+    if (!yakin) return;
+    try {
+      await Api.delete(
+        '/knowledge/files?name=${Uri.encodeQueryComponent(file.name)}',
+      );
+      if (!mounted) return;
+      tampilPesan(context, '${file.name} dihapus');
+      await _muatFiles();
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    }
+  }
+
+  Widget _chip(String mode, IconData ikon, String label, VoidCallback aksi) {
+    final terpilih = _mode == mode;
+    return ChoiceChip(
+      avatar: Icon(
+        ikon,
+        size: 19,
+        color: terpilih ? Colors.white : Colors.grey.shade800,
+      ),
+      label: Text(label),
+      selected: terpilih,
+      showCheckmark: false,
+      selectedColor: hijauTerang,
+      labelStyle: TextStyle(
+        color: terpilih ? Colors.white : Colors.grey.shade900,
+        fontWeight: FontWeight.w600,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      onSelected: (_) => aksi(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: appBarHijau(
+        'Knowledge Base',
+        actions: [
+          IconButton(
+            tooltip: 'Simpan & Indeks Ulang',
+            onPressed: _menyimpan ? null : _simpanIndeksUlang,
+            icon: const Icon(Icons.save),
+          ),
+        ],
+      ),
+      body: _memuat
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_error != null) ...[
+                    KartuError(pesan: _error!, onCobaLagi: _muat),
+                    const SizedBox(height: 14),
+                  ],
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      _chip(
+                        'editor',
+                        Icons.description_outlined,
+                        'Editor',
+                        () => setState(() => _mode = 'editor'),
+                      ),
+                      _chip(
+                        'upload',
+                        Icons.upload_file,
+                        _mengupload ? 'Mengupload...' : 'Upload',
+                        _upload,
+                      ),
+                      _chip(
+                        'paste',
+                        Icons.content_paste,
+                        'Paste',
+                        _paste,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      expands: true,
+                      maxLines: null,
+                      minLines: null,
+                      textAlignVertical: TextAlignVertical.top,
+                      decoration: const InputDecoration(
+                        hintText:
+                            'Tulis atau tempel sumber pengetahuan bot di sini...',
+                        alignLabelWithHint: true,
+                      ),
+                      style: const TextStyle(fontSize: 16, height: 1.45),
+                    ),
+                  ),
+                  if (_files.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 170),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: _files.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (context, i) {
+                          final file = _files[i];
+                          final pdf = file.name.toLowerCase().endsWith('.pdf');
+                          return Card(
+                            child: ListTile(
+                              minTileHeight: 56,
+                              leading: Icon(
+                                pdf
+                                    ? Icons.picture_as_pdf
+                                    : Icons.description,
+                                color: pdf
+                                    ? Colors.red.shade700
+                                    : hijauGelap,
+                                size: 32,
+                              ),
+                              title: Text(
+                                file.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(formatUkuran(file.size)),
+                              trailing: IconButton(
+                                tooltip: 'Hapus',
+                                onPressed: () => _hapusFile(file),
+                                icon: const Icon(Icons.close),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: _menyimpan ? null : _simpanIndeksUlang,
+                    icon: const Icon(Icons.sync),
+                    label: Text(
+                      _menyimpan
+                          ? 'Menyimpan & Mengindeks...'
+                          : 'Simpan & Indeks Ulang',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class LogPage extends StatefulWidget {
+  final bool tampilKembali;
+
+  const LogPage({super.key, required this.tampilKembali});
+
+  @override
+  State<LogPage> createState() => _LogPageState();
+}
+
+class _LogPageState extends State<LogPage> {
+  List<ChatItem> _chats = [];
+  String _filter = 'semua';
+  String? _error;
+  bool _memuatAwal = true;
+  Timer? _timer;
+  final ScrollController _scroll = ScrollController();
+  int _jumlahTerakhir = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _muat());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    try {
+      final data = await Api.get('/chats');
+      if (!mounted) return;
+      final daftar = (data['chats'] as List?) ?? [];
+      setState(() {
+        _chats = daftar
+            .whereType<Map<String, dynamic>>()
+            .map(ChatItem.fromJson)
+            .toList();
+        _error = null;
+        _memuatAwal = false;
+      });
+      if (_chats.length != _jumlahTerakhir) {
+        _jumlahTerakhir = _chats.length;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scroll.hasClients) {
+            _scroll.jumpTo(_scroll.position.maxScrollExtent);
+          }
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = pesanManagerMati;
+        _memuatAwal = false;
+      });
+    }
+  }
+
+  List<ChatItem> get _tampil {
+    if (_filter == 'masuk') return _chats.where((c) => c.masuk).toList();
+    if (_filter == 'keluar') return _chats.where((c) => !c.masuk).toList();
+    return _chats;
+  }
+
+  int get _hariIni {
+    final sekarang = DateTime.now();
+    return _chats.where((c) {
+      final t = DateTime.fromMillisecondsSinceEpoch(c.time);
+      return t.year == sekarang.year &&
+          t.month == sekarang.month &&
+          t.day == sekarang.day;
+    }).length;
+  }
+
+  Widget _chipFilter(String nilai, String label) {
+    final terpilih = _filter == nilai;
+    return ChoiceChip(
+      label: Text(label),
+      selected: terpilih,
+      showCheckmark: false,
+      selectedColor: hijauTerang,
+      labelStyle: TextStyle(
+        color: terpilih ? Colors.white : Colors.grey.shade900,
+        fontWeight: FontWeight.w600,
+        fontSize: 15,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      onSelected: (_) => setState(() => _filter = nilai),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tampil = _tampil;
+    final isi = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          child: Row(
+            children: [
+              _chipFilter('semua', 'Semua'),
+              const SizedBox(width: 10),
+              _chipFilter('masuk', 'Masuk'),
+              const SizedBox(width: 10),
+              _chipFilter('keluar', 'Keluar'),
+            ],
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: KartuError(pesan: _error!, onCobaLagi: _muat),
+          ),
+        Expanded(
+          child: _memuatAwal
+              ? const Center(child: CircularProgressIndicator())
+              : tampil.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Belum ada riwayat chat.',
+                          style: TextStyle(fontSize: 16),
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      itemCount: tampil.length,
+                      itemBuilder: (context, i) =>
+                          _GelembungChat(chat: tampil[i]),
+                    ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: _KartuStatistik(
+                  ikon: Icons.forum,
+                  label: 'Total Chat',
+                  nilai: '${_chats.length}',
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _menyimpan ? null : _simpan,
-                    icon: _menyimpan
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.save_outlined),
-                    label: Text(_berubah ? 'Simpan *' : 'Simpan'),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _KartuStatistik(
+                  ikon: Icons.calendar_today,
+                  label: 'Hari Ini',
+                  nilai: '$_hariIni',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!widget.tampilKembali) {
+      return Scaffold(
+        appBar: appBarHijau('Log'),
+        body: isi,
+      );
+    }
+    return Scaffold(
+      appBar: appBarHijau('Log'),
+      body: isi,
+    );
+  }
+}
+
+class _GelembungChat extends StatelessWidget {
+  final ChatItem chat;
+
+  const _GelembungChat({required this.chat});
+
+  @override
+  Widget build(BuildContext context) {
+    final masuk = chat.masuk;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment:
+            masuk ? MainAxisAlignment.start : MainAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (masuk) ...[
+            const CircleAvatar(
+              radius: 20,
+              backgroundColor: Color(0xFF25D366),
+              child: Icon(Icons.chat, color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Flexible(
+            child: Container(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.of(context).size.width * 0.72,
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
+              ),
+              decoration: BoxDecoration(
+                color: masuk ? Colors.white : const Color(0xFFD9F5DF),
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(masuk ? 4 : 16),
+                  topRight: Radius.circular(masuk ? 16 : 4),
+                  bottomLeft: const Radius.circular(16),
+                  bottomRight: const Radius.circular(16),
+                ),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        masuk ? 'Pengguna' : 'Bot',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(width: 18),
+                      Text(
+                        formatJam(chat.time),
+                        style: TextStyle(
+                          color: Colors.grey.shade700,
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (!masuk) ...[
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.done_all,
+                          size: 16,
+                          color: Color(0xFF34B7F1),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (masuk && chat.from.isNotEmpty)
+                    Text(
+                      formatNomor(chat.from),
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 12,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    chat.text,
+                    style: const TextStyle(fontSize: 15, height: 1.35),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (!masuk) ...[
+            const SizedBox(width: 10),
+            const CircleAvatar(
+              radius: 20,
+              backgroundColor: Color(0xFF7B1FA2),
+              child: Icon(Icons.smart_toy, color: Colors.white, size: 20),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _KartuStatistik extends StatelessWidget {
+  final IconData ikon;
+  final String label;
+  final String nilai;
+
+  const _KartuStatistik({
+    required this.ikon,
+    required this.label,
+    required this.nilai,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: const Color(0xFFF0F4F2),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Icon(ikon, color: hijauGelap, size: 30),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(color: Colors.grey.shade800),
+                ),
+                Text(
+                  nilai,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
@@ -639,141 +1838,49 @@ class _HalamanEditorState extends State<HalamanEditor> {
   }
 }
 
-class HalamanLog extends StatefulWidget {
-  const HalamanLog({super.key});
+class PengaturanPage extends StatefulWidget {
+  final bool tampilKembali;
+
+  const PengaturanPage({super.key, required this.tampilKembali});
 
   @override
-  State<HalamanLog> createState() => _HalamanLogState();
+  State<PengaturanPage> createState() => _PengaturanPageState();
 }
 
-class _HalamanLogState extends State<HalamanLog> {
-  final ScrollController _scroll = ScrollController();
-  Timer? _timer;
-  bool _memuat = true;
-  String? _error;
-  String _log = '';
+class _PengaturanPageState extends State<PengaturanPage> {
+  final TextEditingController _apiKey = TextEditingController();
+  final TextEditingController _nomor = TextEditingController();
+  final TextEditingController _server = TextEditingController();
+  final TextEditingController _maxToken = TextEditingController();
 
-  @override
-  void initState() {
-    super.initState();
-    _muat();
-    _timer =
-        Timer.periodic(const Duration(seconds: 3), (_) => _muat(diam: true));
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  Future<void> _muat({bool diam = false}) async {
-    try {
-      final data = await BotApi.getJson('/log');
-      if (!mounted) return;
-      final logBaru = data['log'] is String ? data['log'] as String : '';
-      final berubah = logBaru != _log;
-      setState(() {
-        _log = logBaru;
-        _error = null;
-        _memuat = false;
-      });
-      if (berubah) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_scroll.hasClients) {
-            _scroll.jumpTo(_scroll.position.maxScrollExtent);
-          }
-        });
-      }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = pesanManagerMati;
-        _memuat = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_memuat) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null) {
-      return TampilanError(pesan: _error!, onRetry: _muat);
-    }
-    if (_log.trim().isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Log masih kosong. Jalankan bot di halaman Bot, '
-            'catatannya akan muncul di sini.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SingleChildScrollView(
-              controller: _scroll,
-              child: SelectableText(
-                _log,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12.5,
-                  height: 1.45,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class HalamanPengaturan extends StatefulWidget {
-  const HalamanPengaturan({super.key});
-
-  @override
-  State<HalamanPengaturan> createState() => _HalamanPengaturanState();
-}
-
-class _HalamanPengaturanState extends State<HalamanPengaturan> {
-  static const List<String> _daftarModel = [
+  static const List<String> _modelTersedia = [
     'google/gemini-2.5-flash-lite',
     'google/gemini-2.5-flash',
     'deepseek/deepseek-v3.1',
     'deepseek/deepseek-v3.2-thinking',
   ];
 
-  final TextEditingController _apiKey = TextEditingController();
-  final TextEditingController _waNumber = TextEditingController();
+  String _model = _modelTersedia.first;
+  bool _ragMode = false;
+  bool _hasApiKey = false;
+  bool _lihatApiKey = false;
   bool _memuat = true;
   bool _menyimpan = false;
-  bool _lihatKunci = false;
-  bool _hasApiKey = false;
   String? _error;
-  String _model = _daftarModel.first;
 
   @override
   void initState() {
     super.initState();
+    _server.text = Api.baseUrl;
     _muat();
   }
 
   @override
   void dispose() {
     _apiKey.dispose();
-    _waNumber.dispose();
+    _nomor.dispose();
+    _server.dispose();
+    _maxToken.dispose();
     super.dispose();
   }
 
@@ -783,139 +1890,222 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
       _error = null;
     });
     try {
-      final data = await BotApi.getJson('/settings');
+      final data = await Api.get('/settings');
       if (!mounted) return;
       setState(() {
-        final model = data['model'];
-        _model = (model is String && _daftarModel.contains(model))
-            ? model
-            : _daftarModel.first;
-        _waNumber.text =
-            data['waNumber'] is String ? data['waNumber'] as String : '';
+        _model = (data['model'] ?? _modelTersedia.first).toString();
+        _nomor.text = (data['waNumber'] ?? '').toString();
         _hasApiKey = data['hasApiKey'] == true;
-        _memuat = false;
+        _ragMode = data['ragMode'] == true;
+        _maxToken.text =
+            ((data['maxTokens'] as num?)?.toInt() ?? 1000).toString();
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = pesanManagerMati;
-        _memuat = false;
-      });
+      setState(() => _error = pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _memuat = false);
     }
   }
 
   Future<void> _simpan() async {
-    final nomor = _waNumber.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (nomor.isNotEmpty &&
-        (!nomor.startsWith('62') || nomor.length < 10 || nomor.length > 15)) {
-      tampilkanPesan(context,
-          'Nomor WhatsApp harus format 62 diikuti nomor, contoh 6281234567890.');
+    if (_menyimpan) return;
+    final alamat = _server.text.trim();
+    if (alamat.isNotEmpty &&
+        !alamat.startsWith('http://') &&
+        !alamat.startsWith('https://')) {
+      tampilPesan(context, 'Alamat server harus diawali http:// atau https://');
       return;
     }
-
+    final maxToken = int.tryParse(_maxToken.text.trim());
+    if (maxToken == null || maxToken <= 0) {
+      tampilPesan(context, 'Max Token harus angka lebih dari 0');
+      return;
+    }
     setState(() => _menyimpan = true);
     try {
+      await Api.simpanAlamat(alamat.isEmpty ? alamatDefault : alamat);
+      _server.text = Api.baseUrl;
       final body = <String, dynamic>{
         'model': _model,
-        'waNumber': nomor,
+        'waNumber': _nomor.text.replaceAll(RegExp(r'\D'), ''),
+        'ragMode': _ragMode,
+        'maxTokens': maxToken,
       };
       if (_apiKey.text.trim().isNotEmpty) {
         body['apiKey'] = _apiKey.text.trim();
       }
-      await BotApi.putJson('/settings', body);
+      await Api.put('/settings', body);
       if (!mounted) return;
-      setState(() {
-        if (_apiKey.text.trim().isNotEmpty) _hasApiKey = true;
+      if (_apiKey.text.trim().isNotEmpty) {
+        _hasApiKey = true;
         _apiKey.clear();
-        _waNumber.text = nomor;
-      });
-      tampilkanPesan(context, 'Pengaturan tersimpan.');
-    } catch (_) {
-      if (!mounted) return;
-      tampilkanPesan(context, 'Gagal menyimpan. Periksa Bot Manager di Termux.');
+      }
+      tampilPesan(context, 'Pengaturan tersimpan');
+    } catch (e) {
+      if (mounted) {
+        tampilPesan(
+          context,
+          'Gagal menyimpan. Periksa alamat server dan Bot Manager.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _menyimpan = false);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_memuat) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null) {
-      return TampilanError(pesan: _error!, onRetry: _muat);
-    }
-
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+  Widget _judulBagian(IconData ikon, String judul) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 12),
+      child: Row(
         children: [
-          TextField(
-            controller: _apiKey,
-            obscureText: !_lihatKunci,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              labelText: 'Kunci API AI Gateway',
-              helperText: _hasApiKey
-                  ? 'Kunci API sudah tersimpan. Kosongkan bila tidak diubah.'
-                  : 'Belum ada kunci API tersimpan.',
-              prefixIcon: const Icon(Icons.key_outlined),
-              suffixIcon: IconButton(
-                tooltip: _lihatKunci ? 'Sembunyikan' : 'Lihat',
-                icon: Icon(
-                    _lihatKunci ? Icons.visibility_off : Icons.visibility),
-                onPressed: () => setState(() => _lihatKunci = !_lihatKunci),
-              ),
+          Icon(ikon, color: hijauGelap, size: 26),
+          const SizedBox(width: 10),
+          Text(
+            judul,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
             ),
-          ),
-          const SizedBox(height: 20),
-          DropdownButtonFormField<String>(
-            value: _model,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Model AI',
-              prefixIcon: Icon(Icons.psychology_outlined),
-            ),
-            items: _daftarModel
-                .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                .toList(),
-            onChanged: (nilai) {
-              if (nilai != null) setState(() => _model = nilai);
-            },
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _waNumber,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Nomor WhatsApp Bot',
-              hintText: '6281234567890',
-              helperText: 'Format 62 diikuti nomor, tanpa tanda + dan spasi.',
-              prefixIcon: Icon(Icons.phone_outlined),
-            ),
-          ),
-          const SizedBox(height: 28),
-          FilledButton.icon(
-            onPressed: _menyimpan ? null : _simpan,
-            icon: _menyimpan
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.save_outlined),
-            label: const Text('Simpan Pengaturan'),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _menyimpan ? null : _muat,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Muat Ulang'),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _barisField(String label, Widget field) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 104,
+            child: Text(label, style: const TextStyle(fontSize: 15)),
+          ),
+          Expanded(child: field),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final modelItems = <String>{..._modelTersedia, _model}.toList();
+    return Scaffold(
+      appBar: appBarHijau('Pengaturan'),
+      body: _memuat
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: [
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  KartuError(pesan: _error!, onCobaLagi: _muat),
+                ],
+                _judulBagian(Icons.auto_awesome, 'API & Model AI'),
+                _barisField(
+                  'API Key',
+                  TextField(
+                    controller: _apiKey,
+                    obscureText: !_lihatApiKey,
+                    decoration: InputDecoration(
+                      hintText: _hasApiKey
+                          ? 'Sudah tersimpan, isi untuk mengganti'
+                          : 'Tempel kunci API di sini',
+                      suffixIcon: IconButton(
+                        tooltip: _lihatApiKey ? 'Sembunyikan' : 'Lihat',
+                        onPressed: () =>
+                            setState(() => _lihatApiKey = !_lihatApiKey),
+                        icon: Icon(
+                          _lihatApiKey
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                _barisField(
+                  'Model AI',
+                  DropdownButtonFormField<String>(
+                    value: _model,
+                    isExpanded: true,
+                    items: modelItems
+                        .map(
+                          (m) => DropdownMenuItem<String>(
+                            value: m,
+                            child: Text(
+                              m,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (nilai) {
+                      if (nilai != null) setState(() => _model = nilai);
+                    },
+                  ),
+                ),
+                _judulBagian(Icons.chat, 'WhatsApp'),
+                _barisField(
+                  'Nomor Bot',
+                  TextField(
+                    controller: _nomor,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      hintText: '628xxxxxxxxxx',
+                    ),
+                  ),
+                ),
+                _judulBagian(Icons.dns_outlined, 'Alamat Server'),
+                TextField(
+                  controller: _server,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    hintText: alamatDefault,
+                    helperText:
+                        'Backend di HP ini: $alamatDefault. Ganti bila '
+                        'mesin bot pindah perangkat.',
+                  ),
+                ),
+                _judulBagian(Icons.settings, 'Pengaturan Lain'),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Mode RAG',
+                        style: TextStyle(fontSize: 16),
+                      ),
+                    ),
+                    Switch(
+                      value: _ragMode,
+                      onChanged: (nilai) =>
+                          setState(() => _ragMode = nilai),
+                    ),
+                  ],
+                ),
+                _barisField(
+                  'Max Token',
+                  TextField(
+                    controller: _maxToken,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    decoration: const InputDecoration(hintText: '1000'),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                FilledButton.icon(
+                  onPressed: _menyimpan ? null : _simpan,
+                  icon: const Icon(Icons.save),
+                  label: Text(
+                    _menyimpan ? 'Menyimpan...' : 'Simpan Pengaturan',
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }
