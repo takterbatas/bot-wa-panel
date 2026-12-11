@@ -1963,177 +1963,6 @@ class _PromptPageState extends State<PromptPage> {
     }
   }
 
-  TimeOfDay _parseJam(dynamic nilai, TimeOfDay bawaan) {
-    final bagian = (nilai ?? '').toString().split(':');
-    if (bagian.length != 2) return bawaan;
-    final jam = int.tryParse(bagian[0]);
-    final menit = int.tryParse(bagian[1]);
-    if (jam == null || menit == null || jam < 0 || jam > 23 ||
-        menit < 0 || menit > 59) {
-      return bawaan;
-    }
-    return TimeOfDay(hour: jam, minute: menit);
-  }
-
-  String _formatJam(TimeOfDay t) =>
-      '${t.hour.toString().padLeft(2, '0')}:'
-      '${t.minute.toString().padLeft(2, '0')}';
-
-  Future<void> _muatPin() async {
-    final aktif = await KunciPin.aktif();
-    final punya = await KunciPin.punyaPin();
-    if (!mounted) return;
-    if (aktif != _pinAktif || punya != _pinPunya) {
-      setState(() {
-        _pinAktif = aktif;
-        _pinPunya = punya;
-      });
-    }
-  }
-
-  /// Dialog isi PIN, mengembalikan PIN atau null bila batal.
-  Future<String?> _dialogPin(String judul, String label) async {
-    final ctrl = TextEditingController();
-    final hasil = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(judul),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          maxLength: 6,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: '4-6 digit angka',
-            counterText: '',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-    return hasil;
-  }
-
-  bool _pinValid(String? pin) =>
-      pin != null && pin.length >= 4 && pin.length <= 6;
-
-  /// Minta PIN baru + ulangi, simpan bila cocok.
-  Future<bool> _aturPinBaru() async {
-    final baru = await _dialogPin('Atur PIN', 'PIN baru (4-6 digit)');
-    if (!mounted) return false;
-    if (baru == null) return false;
-    if (!_pinValid(baru)) {
-      tampilPesan(context, 'PIN harus 4-6 digit angka');
-      return false;
-    }
-    final ulangi = await _dialogPin('Ulangi PIN', 'Ketik ulang PIN baru');
-    if (!mounted) return false;
-    if (ulangi != baru) {
-      tampilPesan(context, 'PIN ulangan tidak sama, dibatalkan');
-      return false;
-    }
-    await KunciPin.simpan(baru);
-    await _muatPin();
-    if (mounted) tampilPesan(context, 'Kunci PIN aktif');
-    return true;
-  }
-
-  Future<bool> _verifikasiPinLama() async {
-    final lama = await _dialogPin('Verifikasi PIN', 'Masukkan PIN saat ini');
-    if (!mounted || lama == null) return false;
-    final benar = await KunciPin.cocok(lama);
-    if (!benar && mounted) tampilPesan(context, 'PIN salah');
-    return benar;
-  }
-
-  Future<void> _togglePin(bool nilai) async {
-    if (nilai) {
-      if (_pinPunya) {
-        await KunciPin.setAktif(true);
-        await _muatPin();
-        if (mounted) tampilPesan(context, 'Kunci PIN aktif');
-      } else {
-        await _aturPinBaru();
-      }
-    } else {
-      if (await _verifikasiPinLama()) {
-        await KunciPin.setAktif(false);
-        await _muatPin();
-        if (mounted) tampilPesan(context, 'Kunci PIN dimatikan');
-      }
-    }
-  }
-
-  Future<void> _cekVersiBaru() async {
-    if (_cekVersiProses) return;
-    setState(() {
-      _cekVersiProses = true;
-      _hasilCekVersi = null;
-      _versiBaruAda = false;
-    });
-    try {
-      final res = await http
-          .get(Uri.parse(
-            'https://raw.githubusercontent.com/takterbatas/'
-            'bot-wa-panel/main/pubspec.yaml',
-          ))
-          .timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) {
-        throw Exception('HTTP ${res.statusCode}');
-      }
-      final cocok = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+(\d+)',
-              multiLine: true)
-          .firstMatch(res.body);
-      if (cocok == null) throw Exception('versi tidak terbaca');
-      final versiJauh = cocok.group(1)!;
-      final buildJauh = int.tryParse(cocok.group(2)!) ?? 0;
-      List<int> bagian(String v) =>
-          v.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-      final a = bagian(versiJauh);
-      final b = bagian(versiAplikasi);
-      var lebihBaru = false;
-      for (var i = 0; i < 3; i++) {
-        if (a[i] != b[i]) {
-          lebihBaru = a[i] > b[i];
-          break;
-        }
-      }
-      if (a.toString() == b.toString()) {
-        lebihBaru = buildJauh > buildAplikasi;
-      }
-      if (!mounted) return;
-      setState(() {
-        _versiBaruAda = lebihBaru;
-        _hasilCekVersi = lebihBaru
-            ? 'Ada versi baru: $versiJauh+$buildJauh '
-                '(terpasang $versiAplikasi+$buildAplikasi). '
-                'Unduh APK terbaru dari halaman build GitHub.'
-            : 'Sudah versi terbaru ($versiAplikasi+$buildAplikasi).';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _hasilCekVersi =
-            'Gagal memeriksa versi baru. Periksa koneksi internet '
-            'lalu coba lagi.';
-      });
-    } finally {
-      if (mounted) setState(() => _cekVersiProses = false);
-    }
-  }
-
   Future<void> _simpan() async {
     if (_menyimpan) return;
     setState(() => _menyimpan = true);
@@ -4122,6 +3951,177 @@ class _PengaturanPageState extends State<PengaturanPage> {
         ],
       ),
     );
+  }
+
+  TimeOfDay _parseJam(dynamic nilai, TimeOfDay bawaan) {
+    final bagian = (nilai ?? '').toString().split(':');
+    if (bagian.length != 2) return bawaan;
+    final jam = int.tryParse(bagian[0]);
+    final menit = int.tryParse(bagian[1]);
+    if (jam == null || menit == null || jam < 0 || jam > 23 ||
+        menit < 0 || menit > 59) {
+      return bawaan;
+    }
+    return TimeOfDay(hour: jam, minute: menit);
+  }
+
+  String _formatJam(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _muatPin() async {
+    final aktif = await KunciPin.aktif();
+    final punya = await KunciPin.punyaPin();
+    if (!mounted) return;
+    if (aktif != _pinAktif || punya != _pinPunya) {
+      setState(() {
+        _pinAktif = aktif;
+        _pinPunya = punya;
+      });
+    }
+  }
+
+  /// Dialog isi PIN, mengembalikan PIN atau null bila batal.
+  Future<String?> _dialogPin(String judul, String label) async {
+    final ctrl = TextEditingController();
+    final hasil = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(judul),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: '4-6 digit angka',
+            counterText: '',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return hasil;
+  }
+
+  bool _pinValid(String? pin) =>
+      pin != null && pin.length >= 4 && pin.length <= 6;
+
+  /// Minta PIN baru + ulangi, simpan bila cocok.
+  Future<bool> _aturPinBaru() async {
+    final baru = await _dialogPin('Atur PIN', 'PIN baru (4-6 digit)');
+    if (!mounted) return false;
+    if (baru == null) return false;
+    if (!_pinValid(baru)) {
+      tampilPesan(context, 'PIN harus 4-6 digit angka');
+      return false;
+    }
+    final ulangi = await _dialogPin('Ulangi PIN', 'Ketik ulang PIN baru');
+    if (!mounted) return false;
+    if (ulangi != baru) {
+      tampilPesan(context, 'PIN ulangan tidak sama, dibatalkan');
+      return false;
+    }
+    await KunciPin.simpan(baru);
+    await _muatPin();
+    if (mounted) tampilPesan(context, 'Kunci PIN aktif');
+    return true;
+  }
+
+  Future<bool> _verifikasiPinLama() async {
+    final lama = await _dialogPin('Verifikasi PIN', 'Masukkan PIN saat ini');
+    if (!mounted || lama == null) return false;
+    final benar = await KunciPin.cocok(lama);
+    if (!benar && mounted) tampilPesan(context, 'PIN salah');
+    return benar;
+  }
+
+  Future<void> _togglePin(bool nilai) async {
+    if (nilai) {
+      if (_pinPunya) {
+        await KunciPin.setAktif(true);
+        await _muatPin();
+        if (mounted) tampilPesan(context, 'Kunci PIN aktif');
+      } else {
+        await _aturPinBaru();
+      }
+    } else {
+      if (await _verifikasiPinLama()) {
+        await KunciPin.setAktif(false);
+        await _muatPin();
+        if (mounted) tampilPesan(context, 'Kunci PIN dimatikan');
+      }
+    }
+  }
+
+  Future<void> _cekVersiBaru() async {
+    if (_cekVersiProses) return;
+    setState(() {
+      _cekVersiProses = true;
+      _hasilCekVersi = null;
+      _versiBaruAda = false;
+    });
+    try {
+      final res = await http
+          .get(Uri.parse(
+            'https://raw.githubusercontent.com/takterbatas/'
+            'bot-wa-panel/main/pubspec.yaml',
+          ))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) {
+        throw Exception('HTTP ${res.statusCode}');
+      }
+      final cocok = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+(\d+)',
+              multiLine: true)
+          .firstMatch(res.body);
+      if (cocok == null) throw Exception('versi tidak terbaca');
+      final versiJauh = cocok.group(1)!;
+      final buildJauh = int.tryParse(cocok.group(2)!) ?? 0;
+      List<int> bagian(String v) =>
+          v.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+      final a = bagian(versiJauh);
+      final b = bagian(versiAplikasi);
+      var lebihBaru = false;
+      for (var i = 0; i < 3; i++) {
+        if (a[i] != b[i]) {
+          lebihBaru = a[i] > b[i];
+          break;
+        }
+      }
+      if (a.toString() == b.toString()) {
+        lebihBaru = buildJauh > buildAplikasi;
+      }
+      if (!mounted) return;
+      setState(() {
+        _versiBaruAda = lebihBaru;
+        _hasilCekVersi = lebihBaru
+            ? 'Ada versi baru: $versiJauh+$buildJauh '
+                '(terpasang $versiAplikasi+$buildAplikasi). '
+                'Unduh APK terbaru dari halaman build GitHub.'
+            : 'Sudah versi terbaru ($versiAplikasi+$buildAplikasi).';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hasilCekVersi =
+            'Gagal memeriksa versi baru. Periksa koneksi internet '
+            'lalu coba lagi.';
+      });
+    } finally {
+      if (mounted) setState(() => _cekVersiProses = false);
+    }
   }
 
   @override
