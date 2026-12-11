@@ -14,13 +14,19 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.1.0)
+## Halaman (v1.3.0)
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 
 - **Beranda** — header AI WhatsApp Bot Manager, kartu status bot dengan
   switch jalankan/berhentikan, grid menu Bot, Prompt, Knowledge Base, Log,
-  dan kartu Pengaturan.
+  Blast & Jadwal, dan Pengaturan.
+- **Blast & Jadwal** — tab Blast (editor pesan dengan variabel `{nama}`
+  dan spintax `{halo|hai}`, penerima semua opt-in atau terpilih,
+  pengaturan anti-banned jeda acak + batas harian, progres kampanye
+  dengan Jeda/Lanjut/Batalkan), tab Jadwal (pesan terjadwal
+  Sekali/Harian/Mingguan ke semua kontak opt-in), dan tab Kontak
+  (tambah, impor tempel banyak nomor, toggle opt-in, hapus).
 - **Bot** — status koneksi, tombol Hubungkan WhatsApp yang menampilkan
   kode pairing besar (tanpa QR), Hentikan/Jalankan/Restart, informasi
   koneksi (nomor, durasi aktif, total pesan).

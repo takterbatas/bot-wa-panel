@@ -613,47 +613,24 @@ class _BerandaPageState extends State<BerandaPage> {
                     subjudul: 'Riwayat Chat',
                     onTap: () => _buka(const LogPage(tampilKembali: true)),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Card(
-                color: const Color(0xFFEAF1F8),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _buka(const PengaturanPage(tampilKembali: true)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 18,
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.settings,
-                          size: 36,
-                          color: Color(0xFF546E7A),
-                        ),
-                        const SizedBox(width: 16),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Pengaturan',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              'API, Model & Konfigurasi',
-                              style: TextStyle(color: Colors.grey.shade700),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                  _MenuKartu(
+                    ikon: Icons.campaign,
+                    warna: const Color(0xFFE65100),
+                    latar: const Color(0xFFFFF0E0),
+                    judul: 'Blast & Jadwal',
+                    subjudul: 'Kirim &\nPenjadwalan',
+                    onTap: () => _buka(const BlastJadwalPage()),
                   ),
-                ),
+                  _MenuKartu(
+                    ikon: Icons.settings,
+                    warna: const Color(0xFF546E7A),
+                    latar: const Color(0xFFEAF1F8),
+                    judul: 'Pengaturan',
+                    subjudul: 'API, Model &\nKonfigurasi',
+                    onTap: () =>
+                        _buka(const PengaturanPage(tampilKembali: true)),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2193,6 +2170,1168 @@ class _PengaturanPageState extends State<PengaturanPage> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Blast & Penjadwalan anti-banned
+// ---------------------------------------------------------------------------
+
+class Kontak {
+  final String id;
+  final String name;
+  final String number;
+  final bool optIn;
+
+  Kontak({
+    required this.id,
+    required this.name,
+    required this.number,
+    required this.optIn,
+  });
+
+  factory Kontak.fromJson(Map<String, dynamic> json) {
+    return Kontak(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      number: (json['number'] ?? '').toString(),
+      optIn: json['optIn'] == true,
+    );
+  }
+}
+
+class Kampanye {
+  final String id;
+  final int total;
+  final int sent;
+  final int failed;
+  final int pending;
+  final String status;
+  final String message;
+
+  Kampanye({
+    required this.id,
+    required this.total,
+    required this.sent,
+    required this.failed,
+    required this.pending,
+    required this.status,
+    required this.message,
+  });
+
+  factory Kampanye.fromJson(Map<String, dynamic> json) {
+    return Kampanye(
+      id: (json['id'] ?? '').toString(),
+      total: (json['total'] as num?)?.toInt() ?? 0,
+      sent: (json['sent'] as num?)?.toInt() ?? 0,
+      failed: (json['failed'] as num?)?.toInt() ?? 0,
+      pending: (json['pending'] as num?)?.toInt() ?? 0,
+      status: (json['status'] ?? '').toString(),
+      message: (json['message'] ?? '').toString(),
+    );
+  }
+
+  String get labelStatus {
+    switch (status) {
+      case 'running':
+        return 'Berjalan';
+      case 'paused':
+        return 'Jeda';
+      case 'done':
+        return 'Selesai';
+      case 'cancelled':
+        return 'Dibatalkan';
+      default:
+        return status.isEmpty ? '-' : status;
+    }
+  }
+
+  bool get aktif => status == 'running' || status == 'paused';
+}
+
+class Jadwal {
+  final String id;
+  final String message;
+  final int at;
+  final String repeat;
+  final bool enabled;
+  final int? lastRun;
+
+  Jadwal({
+    required this.id,
+    required this.message,
+    required this.at,
+    required this.repeat,
+    required this.enabled,
+    required this.lastRun,
+  });
+
+  factory Jadwal.fromJson(Map<String, dynamic> json) {
+    return Jadwal(
+      id: (json['id'] ?? '').toString(),
+      message: (json['message'] ?? '').toString(),
+      at: (json['at'] as num?)?.toInt() ?? 0,
+      repeat: (json['repeat'] ?? 'none').toString(),
+      enabled: json['enabled'] != false,
+      lastRun: (json['lastRun'] as num?)?.toInt(),
+    );
+  }
+
+  String get labelUlang {
+    switch (repeat) {
+      case 'daily':
+        return 'Harian';
+      case 'weekly':
+        return 'Mingguan';
+      default:
+        return 'Sekali';
+    }
+  }
+}
+
+List<Kontak> parseKontak(Map<String, dynamic> data) {
+  final raw = data['contacts'];
+  if (raw is! List) return [];
+  return raw
+      .whereType<Map<String, dynamic>>()
+      .map(Kontak.fromJson)
+      .toList();
+}
+
+class BlastJadwalPage extends StatelessWidget {
+  const BlastJadwalPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text(
+            'Blast & Jadwal',
+            style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+          ),
+          backgroundColor: hijauTerang,
+          foregroundColor: Colors.white,
+          bottom: const TabBar(
+            labelColor: Colors.white,
+            unselectedLabelColor: Color(0xFFD8F3DC),
+            indicatorColor: Colors.white,
+            indicatorWeight: 3,
+            tabs: [
+              Tab(icon: Icon(Icons.campaign), text: 'Blast'),
+              Tab(icon: Icon(Icons.schedule), text: 'Jadwal'),
+              Tab(icon: Icon(Icons.contacts), text: 'Kontak'),
+            ],
+          ),
+        ),
+        body: const TabBarView(
+          children: [
+            _BlastTab(),
+            _JadwalTab(),
+            _KontakTab(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget judulBagian(String teks) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(
+      teks,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+    ),
+  );
+}
+
+class _KontakTab extends StatefulWidget {
+  const _KontakTab();
+
+  @override
+  State<_KontakTab> createState() => _KontakTabState();
+}
+
+class _KontakTabState extends State<_KontakTab> {
+  final _nama = TextEditingController();
+  final _nomor = TextEditingController();
+  final _impor = TextEditingController();
+  List<Kontak> _kontak = [];
+  bool _optInBaru = true;
+  bool _memuat = true;
+  bool _proses = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  @override
+  void dispose() {
+    _nama.dispose();
+    _nomor.dispose();
+    _impor.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    try {
+      final data = await Api.get('/contacts');
+      if (!mounted) return;
+      setState(() {
+        _kontak = parseKontak(data);
+        _error = null;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = pesanManagerMati;
+        _memuat = false;
+      });
+    }
+  }
+
+  Future<void> _tambah() async {
+    final nomor = _nomor.text.replaceAll(RegExp(r'\D'), '');
+    if (nomor.length < 9) {
+      tampilPesan(context, 'Nomor WhatsApp belum benar');
+      return;
+    }
+    setState(() => _proses = true);
+    try {
+      await Api.post('/contacts', {
+        'name': _nama.text.trim(),
+        'number': nomor,
+        'optIn': _optInBaru,
+      });
+      _nama.clear();
+      _nomor.clear();
+      await _muat();
+      if (mounted) tampilPesan(context, 'Kontak ditambahkan');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _proses = false);
+    }
+  }
+
+  Future<void> _imporKontak() async {
+    if (_impor.text.trim().isEmpty) {
+      tampilPesan(context, 'Tempel daftar nomor dulu');
+      return;
+    }
+    setState(() => _proses = true);
+    try {
+      final hasil = await Api.post('/contacts/import', {'text': _impor.text});
+      final added = (hasil['added'] as num?)?.toInt() ?? 0;
+      _impor.clear();
+      await _muat();
+      if (mounted) tampilPesan(context, '$added kontak berhasil diimpor');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _proses = false);
+    }
+  }
+
+  Future<void> _ubahOptIn(Kontak kontak, bool nilai) async {
+    setState(() {
+      _kontak = _kontak
+          .map(
+            (k) => k.id == kontak.id
+                ? Kontak(
+                    id: k.id,
+                    name: k.name,
+                    number: k.number,
+                    optIn: nilai,
+                  )
+                : k,
+          )
+          .toList();
+    });
+    try {
+      await Api.put('/contacts', {'id': kontak.id, 'optIn': nilai});
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+      await _muat();
+    }
+  }
+
+  Future<void> _hapus(Kontak kontak) async {
+    final nama = kontak.name.isEmpty ? formatNomor(kontak.number) : kontak.name;
+    final ya = await konfirmasi(
+      context,
+      'Hapus kontak?',
+      'Kontak $nama akan dihapus dari daftar penerima.',
+      'Hapus',
+    );
+    if (!ya || !mounted) return;
+    try {
+      await Api.delete('/contacts?id=${Uri.encodeComponent(kontak.id)}');
+      await _muat();
+      if (mounted) tampilPesan(context, 'Kontak dihapus');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_memuat) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final jumlahOptIn = _kontak.where((k) => k.optIn).length;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      children: [
+        if (_error != null) ...[
+          KartuError(pesan: _error!, onCobaLagi: _muat),
+          const SizedBox(height: 14),
+        ],
+        Card(
+          color: const Color(0xFFE2F4E6),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(Icons.verified_user, color: hijauGelap),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Hanya kontak opt-in yang menerima blast. '
+                    'Saat ini $jumlahOptIn dari ${_kontak.length} kontak opt-in.',
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        judulBagian('Tambah Kontak'),
+        TextField(
+          controller: _nama,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Nama',
+            hintText: 'Nama penerima',
+            prefixIcon: Icon(Icons.person_outline),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _nomor,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Nomor WhatsApp',
+            hintText: '6281234567890',
+            prefixIcon: Icon(Icons.phone_outlined),
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Opt-in menerima blast'),
+          subtitle: const Text('Kontak setuju menerima pesan broadcast'),
+          value: _optInBaru,
+          onChanged: (v) => setState(() => _optInBaru = v),
+        ),
+        FilledButton.icon(
+          onPressed: _proses ? null : _tambah,
+          icon: const Icon(Icons.person_add),
+          label: const Text('Tambah Kontak'),
+        ),
+        const SizedBox(height: 22),
+        judulBagian('Impor Banyak Kontak'),
+        const Text(
+          'Tempel satu kontak per baris. Format: nama,nomor atau nomor saja.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _impor,
+          minLines: 4,
+          maxLines: 8,
+          decoration: const InputDecoration(
+            hintText: 'Budi,6281234567890\nSiti,6289876543210\n6285551234567',
+            alignLabelWithHint: true,
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _proses ? null : _imporKontak,
+          icon: const Icon(Icons.upload_file),
+          label: const Text('Impor Kontak'),
+        ),
+        const SizedBox(height: 22),
+        Row(
+          children: [
+            Expanded(child: judulBagian('Daftar Kontak (${_kontak.length})')),
+            IconButton(
+              tooltip: 'Muat ulang',
+              onPressed: _muat,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        if (_kontak.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('Belum ada kontak. Tambahkan atau impor kontak.'),
+            ),
+          ),
+        for (final kontak in _kontak)
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor:
+                    kontak.optIn ? hijauTerang : Colors.grey.shade400,
+                child: const Icon(Icons.person, color: Colors.white),
+              ),
+              title: Text(
+                kontak.name.isEmpty ? formatNomor(kontak.number) : kontak.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                '${formatNomor(kontak.number)}\n'
+                '${kontak.optIn ? 'Opt-in' : 'Tidak opt-in'}',
+              ),
+              isThreeLine: true,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Switch(
+                    value: kontak.optIn,
+                    onChanged: (v) => _ubahOptIn(kontak, v),
+                  ),
+                  IconButton(
+                    tooltip: 'Hapus kontak',
+                    onPressed: () => _hapus(kontak),
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _BlastTab extends StatefulWidget {
+  const _BlastTab();
+
+  @override
+  State<_BlastTab> createState() => _BlastTabState();
+}
+
+class _BlastTabState extends State<_BlastTab> {
+  final _pesan = TextEditingController();
+  final _jedaMin = TextEditingController(text: '20');
+  final _jedaMax = TextEditingController(text: '60');
+  final _batasHarian = TextEditingController(text: '100');
+  List<Kontak> _kontak = [];
+  final Set<String> _terpilih = {};
+  Kampanye? _kampanye;
+  bool _semuaOptIn = true;
+  bool _memuat = true;
+  bool _proses = false;
+  String? _error;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+    _timer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _muatKampanye(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _pesan.dispose();
+    _jedaMin.dispose();
+    _jedaMax.dispose();
+    _batasHarian.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    try {
+      final kontakData = await Api.get('/contacts');
+      final settings = await Api.get('/settings');
+      final blastData = await Api.get('/blast');
+      if (!mounted) return;
+      setState(() {
+        _kontak = parseKontak(kontakData);
+        _jedaMin.text =
+            ((settings['blastDelayMin'] as num?)?.toInt() ?? 20).toString();
+        _jedaMax.text =
+            ((settings['blastDelayMax'] as num?)?.toInt() ?? 60).toString();
+        _batasHarian.text =
+            ((settings['blastDailyLimit'] as num?)?.toInt() ?? 100).toString();
+        _kampanye = _parseKampanye(blastData);
+        _error = null;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = pesanManagerMati;
+        _memuat = false;
+      });
+    }
+  }
+
+  Kampanye? _parseKampanye(Map<String, dynamic> data) {
+    final raw = data['campaign'];
+    if (raw is Map<String, dynamic>) return Kampanye.fromJson(raw);
+    return null;
+  }
+
+  Future<void> _muatKampanye() async {
+    try {
+      final data = await Api.get('/blast');
+      if (!mounted) return;
+      setState(() {
+        _kampanye = _parseKampanye(data);
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = pesanManagerMati);
+    }
+  }
+
+  List<Kontak> get _kontakOptIn => _kontak.where((k) => k.optIn).toList();
+
+  int get _jumlahPenerima =>
+      _semuaOptIn ? _kontakOptIn.length : _terpilih.length;
+
+  Future<bool> _simpanPengaturan() async {
+    final min = int.tryParse(_jedaMin.text.trim());
+    final max = int.tryParse(_jedaMax.text.trim());
+    final batas = int.tryParse(_batasHarian.text.trim());
+    if (min == null || max == null || batas == null) {
+      tampilPesan(context, 'Pengaturan anti-banned harus berupa angka');
+      return false;
+    }
+    if (min < 5 || max < min || batas < 1) {
+      tampilPesan(
+        context,
+        'Jeda minimum minimal 5 detik, jeda maksimum tidak boleh '
+        'lebih kecil dari minimum, batas harian minimal 1',
+      );
+      return false;
+    }
+    await Api.put('/settings', {
+      'blastDelayMin': min,
+      'blastDelayMax': max,
+      'blastDailyLimit': batas,
+    });
+    return true;
+  }
+
+  Future<void> _simpanPengaturanSaja() async {
+    setState(() => _proses = true);
+    try {
+      if (await _simpanPengaturan() && mounted) {
+        tampilPesan(context, 'Pengaturan anti-banned tersimpan');
+      }
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _proses = false);
+    }
+  }
+
+  Future<void> _mulai() async {
+    if (_pesan.text.trim().isEmpty) {
+      tampilPesan(context, 'Pesan blast belum diisi');
+      return;
+    }
+    if (_jumlahPenerima == 0) {
+      tampilPesan(
+        context,
+        _semuaOptIn
+            ? 'Belum ada kontak opt-in'
+            : 'Pilih minimal satu penerima',
+      );
+      return;
+    }
+    final ya = await konfirmasi(
+      context,
+      'Mulai blast?',
+      'Pesan akan dikirim bertahap ke $_jumlahPenerima penerima '
+          'dengan jeda acak anti-banned.',
+      'Mulai Blast',
+    );
+    if (!ya || !mounted) return;
+    setState(() => _proses = true);
+    try {
+      if (!await _simpanPengaturan()) return;
+      final hasil = await Api.post('/blast', {
+        'message': _pesan.text.trim(),
+        'contactIds': _semuaOptIn ? null : _terpilih.toList(),
+      });
+      if (!mounted) return;
+      setState(() => _kampanye = _parseKampanye(hasil));
+      tampilPesan(context, 'Blast dimulai ke $_jumlahPenerima penerima');
+      await _muatKampanye();
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _proses = false);
+    }
+  }
+
+  Future<void> _aksiKampanye(String aksi) async {
+    if (aksi == 'cancel') {
+      final ya = await konfirmasi(
+        context,
+        'Batalkan blast?',
+        'Pesan yang belum terkirim tidak akan dikirim.',
+        'Batalkan Blast',
+      );
+      if (!ya || !mounted) return;
+    }
+    setState(() => _proses = true);
+    try {
+      await Api.post('/blast/$aksi');
+      await _muatKampanye();
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _proses = false);
+    }
+  }
+
+  Widget _kartuKampanye(Kampanye k) {
+    final selesai = k.sent + k.failed;
+    final progres = k.total == 0 ? 0.0 : selesai / k.total;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  k.status == 'running'
+                      ? Icons.send
+                      : k.status == 'paused'
+                          ? Icons.pause_circle
+                          : Icons.check_circle,
+                  color: hijauGelap,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Kampanye: ${k.labelStatus}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Text('$selesai/${k.total}'),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: progres.clamp(0, 1),
+              minHeight: 10,
+              borderRadius: BorderRadius.circular(8),
+              color: hijauTerang,
+              backgroundColor: const Color(0xFFE2F4E6),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                Text('Terkirim: ${k.sent}'),
+                Text('Gagal: ${k.failed}'),
+                Text('Sisa: ${k.pending}'),
+              ],
+            ),
+            if (k.message.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                k.message,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.grey.shade700),
+              ),
+            ],
+            if (k.aktif) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  if (k.status == 'running')
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            _proses ? null : () => _aksiKampanye('pause'),
+                        icon: const Icon(Icons.pause),
+                        label: const Text('Jeda'),
+                      ),
+                    ),
+                  if (k.status == 'paused')
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed:
+                            _proses ? null : () => _aksiKampanye('resume'),
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Lanjut'),
+                      ),
+                    ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed:
+                          _proses ? null : () => _aksiKampanye('cancel'),
+                      icon: const Icon(Icons.stop, color: Colors.red),
+                      label: const Text(
+                        'Batalkan',
+                        style: TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fieldAngka(
+    TextEditingController controller,
+    String label,
+    String suffix,
+  ) {
+    return TextField(
+      controller: controller,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      decoration: InputDecoration(labelText: label, suffixText: suffix),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_memuat) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final kampanye = _kampanye;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      children: [
+        if (_error != null) ...[
+          KartuError(pesan: _error!, onCobaLagi: _muat),
+          const SizedBox(height: 14),
+        ],
+        if (kampanye != null) ...[
+          _kartuKampanye(kampanye),
+          const SizedBox(height: 18),
+        ],
+        judulBagian('Pesan Blast'),
+        TextField(
+          controller: _pesan,
+          minLines: 5,
+          maxLines: 10,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            hintText: '{Halo|Assalamualaikum} {nama}, ada info terbaru...',
+            alignLabelWithHint: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Variabel: {nama} diganti nama kontak. '
+          'Spintax: {halo|hai|assalamualaikum} memilih variasi acak '
+          'agar pesan tidak identik massal.',
+          style: TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 20),
+        judulBagian('Penerima'),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(
+              value: true,
+              icon: Icon(Icons.groups),
+              label: Text('Semua opt-in'),
+            ),
+            ButtonSegment(
+              value: false,
+              icon: Icon(Icons.checklist),
+              label: Text('Terpilih'),
+            ),
+          ],
+          selected: {_semuaOptIn},
+          onSelectionChanged: (pilihan) {
+            setState(() => _semuaOptIn = pilihan.first);
+          },
+        ),
+        const SizedBox(height: 10),
+        Text(
+          _semuaOptIn
+              ? '${_kontakOptIn.length} kontak opt-in akan menerima pesan.'
+              : '${_terpilih.length} kontak dipilih.',
+        ),
+        if (!_semuaOptIn) ...[
+          const SizedBox(height: 8),
+          if (_kontakOptIn.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Belum ada kontak opt-in. Tambahkan di tab Kontak.',
+                ),
+              ),
+            ),
+          for (final kontak in _kontakOptIn)
+            Card(
+              child: CheckboxListTile(
+                value: _terpilih.contains(kontak.id),
+                onChanged: (nilai) {
+                  setState(() {
+                    if (nilai == true) {
+                      _terpilih.add(kontak.id);
+                    } else {
+                      _terpilih.remove(kontak.id);
+                    }
+                  });
+                },
+                title: Text(
+                  kontak.name.isEmpty
+                      ? formatNomor(kontak.number)
+                      : kontak.name,
+                ),
+                subtitle: Text(formatNomor(kontak.number)),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+            ),
+        ],
+        const SizedBox(height: 20),
+        judulBagian('Anti-Banned'),
+        Card(
+          color: const Color(0xFFFFF8E1),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.shield_outlined, color: Color(0xFFE65100)),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Kirim bertahap hanya ke kontak opt-in, jeda acak '
+                    'antar pesan, dan patuhi batas harian. '
+                    'Tidak ada jaminan anti-banned pada jalur tidak resmi.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: _fieldAngka(_jedaMin, 'Jeda minimum', 'detik')),
+            const SizedBox(width: 12),
+            Expanded(child: _fieldAngka(_jedaMax, 'Jeda maksimum', 'detik')),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _fieldAngka(_batasHarian, 'Batas kirim per hari', 'pesan'),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _proses ? null : _simpanPengaturanSaja,
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Simpan Pengaturan Anti-Banned'),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _proses || (kampanye?.aktif ?? false) ? null : _mulai,
+          icon: const Icon(Icons.campaign),
+          label: Text(
+            kampanye?.aktif ?? false
+                ? 'Blast Sedang Berjalan'
+                : 'Mulai Blast ($_jumlahPenerima penerima)',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _JadwalTab extends StatefulWidget {
+  const _JadwalTab();
+
+  @override
+  State<_JadwalTab> createState() => _JadwalTabState();
+}
+
+class _JadwalTabState extends State<_JadwalTab> {
+  final _pesan = TextEditingController();
+  List<Jadwal> _jadwal = [];
+  int _jumlahOptIn = 0;
+  DateTime _waktu = DateTime.now().add(const Duration(hours: 1));
+  String _ulang = 'none';
+  bool _memuat = true;
+  bool _proses = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  @override
+  void dispose() {
+    _pesan.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    try {
+      final data = await Api.get('/schedules');
+      final kontakData = await Api.get('/contacts');
+      if (!mounted) return;
+      final raw = data['schedules'];
+      setState(() {
+        _jadwal = raw is List
+            ? raw
+                .whereType<Map<String, dynamic>>()
+                .map(Jadwal.fromJson)
+                .toList()
+            : [];
+        _jadwal.sort((a, b) => a.at.compareTo(b.at));
+        _jumlahOptIn = parseKontak(kontakData).where((k) => k.optIn).length;
+        _error = null;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = pesanManagerMati;
+        _memuat = false;
+      });
+    }
+  }
+
+  Future<void> _pilihTanggal() async {
+    final tanggal = await showDatePicker(
+      context: context,
+      initialDate: _waktu,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (tanggal == null || !mounted) return;
+    setState(() {
+      _waktu = DateTime(
+        tanggal.year,
+        tanggal.month,
+        tanggal.day,
+        _waktu.hour,
+        _waktu.minute,
+      );
+    });
+  }
+
+  Future<void> _pilihJam() async {
+    final jam = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_waktu),
+    );
+    if (jam == null || !mounted) return;
+    setState(() {
+      _waktu = DateTime(
+        _waktu.year,
+        _waktu.month,
+        _waktu.day,
+        jam.hour,
+        jam.minute,
+      );
+    });
+  }
+
+  Future<void> _tambah() async {
+    if (_pesan.text.trim().isEmpty) {
+      tampilPesan(context, 'Pesan jadwal belum diisi');
+      return;
+    }
+    if (_ulang == 'none' && _waktu.isBefore(DateTime.now())) {
+      tampilPesan(context, 'Waktu jadwal sekali kirim harus di masa depan');
+      return;
+    }
+    setState(() => _proses = true);
+    try {
+      await Api.post('/schedules', {
+        'message': _pesan.text.trim(),
+        'at': _waktu.millisecondsSinceEpoch,
+        'repeat': _ulang,
+      });
+      _pesan.clear();
+      await _muat();
+      if (mounted) tampilPesan(context, 'Jadwal ditambahkan');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _proses = false);
+    }
+  }
+
+  Future<void> _hapus(Jadwal jadwal) async {
+    final ya = await konfirmasi(
+      context,
+      'Hapus jadwal?',
+      'Jadwal ${jadwal.labelUlang} pada '
+          '${formatTanggalJam(jadwal.at)} akan dihapus.',
+      'Hapus',
+    );
+    if (!ya || !mounted) return;
+    try {
+      await Api.delete('/schedules?id=${Uri.encodeComponent(jadwal.id)}');
+      await _muat();
+      if (mounted) tampilPesan(context, 'Jadwal dihapus');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_memuat) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      children: [
+        if (_error != null) ...[
+          KartuError(pesan: _error!, onCobaLagi: _muat),
+          const SizedBox(height: 14),
+        ],
+        judulBagian('Tambah Jadwal'),
+        TextField(
+          controller: _pesan,
+          minLines: 4,
+          maxLines: 8,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            hintText: '{Halo|Assalamualaikum} {nama}, pengingat untuk...',
+            alignLabelWithHint: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Penerima: semua kontak opt-in ($_jumlahOptIn kontak). '
+          'Variabel {nama} dan spintax {halo|hai} didukung.',
+          style: const TextStyle(fontSize: 13),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _pilihTanggal,
+                icon: const Icon(Icons.calendar_month),
+                label: Text(
+                  formatTanggalJam(_waktu.millisecondsSinceEpoch)
+                      .split(',')
+                      .first,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _pilihJam,
+                icon: const Icon(Icons.access_time),
+                label: Text(formatJam(_waktu.millisecondsSinceEpoch)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'none', label: Text('Sekali')),
+            ButtonSegment(value: 'daily', label: Text('Harian')),
+            ButtonSegment(value: 'weekly', label: Text('Mingguan')),
+          ],
+          selected: {_ulang},
+          onSelectionChanged: (pilihan) {
+            setState(() => _ulang = pilihan.first);
+          },
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _proses ? null : _tambah,
+          icon: const Icon(Icons.schedule),
+          label: const Text('Tambah Jadwal'),
+        ),
+        const SizedBox(height: 22),
+        Row(
+          children: [
+            Expanded(child: judulBagian('Daftar Jadwal (${_jadwal.length})')),
+            IconButton(
+              tooltip: 'Muat ulang',
+              onPressed: _muat,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        if (_jadwal.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('Belum ada jadwal. Tambahkan jadwal pertama.'),
+            ),
+          ),
+        for (final jadwal in _jadwal)
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor:
+                    jadwal.enabled ? hijauTerang : Colors.grey.shade400,
+                child: const Icon(Icons.schedule, color: Colors.white),
+              ),
+              title: Text(
+                jadwal.message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                '${formatTanggalJam(jadwal.at)} • ${jadwal.labelUlang}\n'
+                '${jadwal.enabled ? 'Aktif' : 'Nonaktif'}'
+                '${jadwal.lastRun == null ? '' : ' • Terakhir ${formatTanggalJam(jadwal.lastRun!)}'}',
+              ),
+              isThreeLine: true,
+              trailing: IconButton(
+                tooltip: 'Hapus jadwal',
+                onPressed: () => _hapus(jadwal),
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
