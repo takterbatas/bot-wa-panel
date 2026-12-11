@@ -177,6 +177,29 @@ async function startBot() {
             console.log(`Balasan menu terkirim ke ${from.split("@")[0]}`);
             return;
         }
+        // Jam layanan: di luar jam, balas template sekali per nomor per hari
+        if ((process.env.SERVICE_HOURS_ENABLED || "").toLowerCase() === "true") {
+            const kini = new Date();
+            const menit = kini.getHours() * 60 + kini.getMinutes();
+            const keMenit = (t) => { const [j, m] = String(t || "0:0").split(":").map(Number); return j * 60 + (m || 0); };
+            const mulai = keMenit(process.env.SERVICE_START || "07:00");
+            const selesai = keMenit(process.env.SERVICE_END || "21:00");
+            const diLuar = mulai <= selesai ? (menit < mulai || menit >= selesai) : (menit < mulai && menit >= selesai);
+            if (diLuar) {
+                const berkas = path.join(__dirname, "service_replied.json");
+                let sudah = {};
+                try { sudah = JSON.parse(fs.readFileSync(berkas, "utf8")); } catch (e) {}
+                const kunciHari = from.split("@")[0] + ":" + kini.toDateString();
+                if (!sudah[kunciHari]) {
+                    sudah[kunciHari] = true;
+                    try { fs.writeFileSync(berkas, JSON.stringify(sudah)); } catch (e) {}
+                    const pesan = (process.env.SERVICE_MESSAGE || "Terima kasih, saat ini di luar jam layanan.").replace(/\\n/g, "\n");
+                    await sock.sendMessage(from, { text: pesan });
+                    catatChat(from, "out", pesan);
+                }
+                return;
+            }
+        }
         let jedaAI = false;
         try {
             const jeda = JSON.parse(fs.readFileSync(path.join(__dirname, "ai_paused.json"), "utf8"));

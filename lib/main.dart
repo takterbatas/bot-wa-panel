@@ -16,6 +16,8 @@ const Color hijauWa = Color(0xFF128C7E);
 const Color hijauTerang = Color(0xFF0B9B4D);
 const Color hijauGelap = Color(0xFF056B3A);
 const String alamatDefault = 'http://127.0.0.1:3030';
+const String versiAplikasi = '1.9.0';
+const int buildAplikasi = 11;
 const String pesanManagerMati =
     'Bot Manager belum berjalan. Ketuk ikon Pemeriksaan Awal di Beranda '
     'lalu Aktifkan Sekarang, atau buka Termux dan jalankan: '
@@ -124,6 +126,15 @@ class Api {
       throw Exception('Server menjawab HTTP ${res.statusCode}');
     }
     return jsonDecode(res.body);
+  }
+
+  /// GET yang hasilnya teks mentah (mis. file CSV untuk export).
+  static Future<String> getText(String path) async {
+    final res = await http.get(_uri(path)).timeout(const Duration(seconds: 15));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Server menjawab HTTP ${res.statusCode}');
+    }
+    return res.body;
   }
 
   static Future<Map<String, dynamic>> post(
@@ -328,6 +339,269 @@ Future<bool> konfirmasi(
   return hasil == true;
 }
 
+/// Kunci PIN aplikasi, tersimpan lokal di HP (hash sederhana + garam,
+/// PIN aslinya tidak disimpan). Ini penghalang orang iseng membuka panel,
+/// bukan keamanan tingkat bank.
+class KunciPin {
+  static const String _kAktif = 'pin_aktif';
+  static const String _kHash = 'pin_hash';
+  static const String _kPanjang = 'pin_panjang';
+
+  static String _hash(String pin) {
+    var h = 5381;
+    final bahan = 'bot-wa-panel:$pin';
+    for (final c in bahan.codeUnits) {
+      h = ((h << 5) + h + c) & 0x7fffffff;
+    }
+    return h.toRadixString(16);
+  }
+
+  static Future<bool> aktif() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getBool(_kAktif) ?? false) &&
+        (prefs.getString(_kHash) ?? '').isNotEmpty;
+  }
+
+  static Future<bool> punyaPin() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getString(_kHash) ?? '').isNotEmpty;
+  }
+
+  static Future<int> panjang() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kPanjang) ?? 4;
+  }
+
+  static Future<bool> cocok(String pin) async {
+    final prefs = await SharedPreferences.getInstance();
+    final tersimpan = prefs.getString(_kHash) ?? '';
+    return tersimpan.isNotEmpty && tersimpan == _hash(pin);
+  }
+
+  static Future<void> simpan(String pin) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kHash, _hash(pin));
+    await prefs.setInt(_kPanjang, pin.length);
+    await prefs.setBool(_kAktif, true);
+  }
+
+  static Future<void> setAktif(bool nilai) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAktif, nilai);
+  }
+
+  static Future<void> hapus() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kHash);
+    await prefs.remove(_kPanjang);
+    await prefs.setBool(_kAktif, false);
+  }
+}
+
+/// Gerbang PIN: bila kunci PIN aktif, layar PIN tampil sebelum Beranda.
+class GerbangPin extends StatefulWidget {
+  const GerbangPin({super.key});
+
+  @override
+  State<GerbangPin> createState() => _GerbangPinState();
+}
+
+class _GerbangPinState extends State<GerbangPin> {
+  bool? _terkunci;
+
+  @override
+  void initState() {
+    super.initState();
+    KunciPin.aktif().then((aktif) {
+      if (mounted) setState(() => _terkunci = aktif);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_terkunci == null) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_terkunci!) {
+      return PinPadPage(
+        onBerhasil: () => setState(() => _terkunci = false),
+      );
+    }
+    return const HomeShell();
+  }
+}
+
+/// Layar PIN pad layar penuh: titik PIN + keypad angka.
+class PinPadPage extends StatefulWidget {
+  final VoidCallback onBerhasil;
+
+  const PinPadPage({super.key, required this.onBerhasil});
+
+  @override
+  State<PinPadPage> createState() => _PinPadPageState();
+}
+
+class _PinPadPageState extends State<PinPadPage> {
+  String _pin = '';
+  int _panjang = 4;
+  String? _pesan;
+
+  @override
+  void initState() {
+    super.initState();
+    KunciPin.panjang().then((p) {
+      if (mounted) setState(() => _panjang = p);
+    });
+  }
+
+  Future<void> _tekan(String angka) async {
+    if (_pin.length >= _panjang) return;
+    setState(() {
+      _pin += angka;
+      _pesan = null;
+    });
+    if (_pin.length == _panjang) {
+      final benar = await KunciPin.cocok(_pin);
+      if (!mounted) return;
+      if (benar) {
+        widget.onBerhasil();
+      } else {
+        setState(() {
+          _pin = '';
+          _pesan = 'PIN salah, coba lagi';
+        });
+      }
+    }
+  }
+
+  Widget _tombol(String label, VoidCallback onTap, {IconData? ikon}) {
+    return SizedBox(
+      width: 72,
+      height: 72,
+      child: Material(
+        color: Theme.of(context).colorScheme.surface,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Center(
+            child: ikon != null
+                ? Icon(ikon, size: 26)
+                : Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            const Spacer(),
+            Container(
+              width: 64,
+              height: 64,
+              decoration: const BoxDecoration(
+                color: hijauTerang,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.lock, color: Colors.white, size: 32),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Masukkan PIN',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            const Text('Bot WA Panel terkunci'),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < _panjang; i++)
+                  Container(
+                    width: 16,
+                    height: 16,
+                    margin: const EdgeInsets.symmetric(horizontal: 7),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i < _pin.length
+                          ? hijauTerang
+                          : Colors.grey.shade400,
+                    ),
+                  ),
+              ],
+            ),
+            SizedBox(
+              height: 34,
+              child: _pesan == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(
+                        _pesan!,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+            ),
+            for (final baris in const [
+              ['1', '2', '3'],
+              ['4', '5', '6'],
+              ['7', '8', '9'],
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (final angka in baris) ...[
+                      _tombol(angka, () => _tekan(angka)),
+                      const SizedBox(width: 18),
+                    ],
+                  ],
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(width: 72),
+                  const SizedBox(width: 18),
+                  _tombol('0', () => _tekan('0')),
+                  const SizedBox(width: 18),
+                  _tombol(
+                    '',
+                    () {
+                      if (_pin.isNotEmpty) {
+                        setState(
+                            () => _pin = _pin.substring(0, _pin.length - 1));
+                      }
+                    },
+                    ikon: Icons.backspace_outlined,
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class BotWaPanelApp extends StatelessWidget {
   const BotWaPanelApp({super.key});
 
@@ -422,7 +696,7 @@ class BotWaPanelApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: const HomeShell(),
+      home: const GerbangPin(),
     );
   }
 }
@@ -1234,6 +1508,13 @@ class _BerandaPageState extends State<BerandaPage> {
                     onTap: () => _buka(const TesBotPage()),
                   ),
                   _MenuKartu(
+                    ikon: Icons.bar_chart,
+                    warna: const Color(0xFF283593),
+                    latar: const Color(0xFFE8EAF6),
+                    judul: 'Statistik',
+                    onTap: () => _buka(const StatistikPage()),
+                  ),
+                  _MenuKartu(
                     ikon: Icons.settings,
                     warna: const Color(0xFF546E7A),
                     latar: const Color(0xFFEAF1F8),
@@ -1679,6 +1960,177 @@ class _PromptPageState extends State<PromptPage> {
       setState(() => _error = pesanManagerMati);
     } finally {
       if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  TimeOfDay _parseJam(dynamic nilai, TimeOfDay bawaan) {
+    final bagian = (nilai ?? '').toString().split(':');
+    if (bagian.length != 2) return bawaan;
+    final jam = int.tryParse(bagian[0]);
+    final menit = int.tryParse(bagian[1]);
+    if (jam == null || menit == null || jam < 0 || jam > 23 ||
+        menit < 0 || menit > 59) {
+      return bawaan;
+    }
+    return TimeOfDay(hour: jam, minute: menit);
+  }
+
+  String _formatJam(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}';
+
+  Future<void> _muatPin() async {
+    final aktif = await KunciPin.aktif();
+    final punya = await KunciPin.punyaPin();
+    if (!mounted) return;
+    if (aktif != _pinAktif || punya != _pinPunya) {
+      setState(() {
+        _pinAktif = aktif;
+        _pinPunya = punya;
+      });
+    }
+  }
+
+  /// Dialog isi PIN, mengembalikan PIN atau null bila batal.
+  Future<String?> _dialogPin(String judul, String label) async {
+    final ctrl = TextEditingController();
+    final hasil = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(judul),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: '4-6 digit angka',
+            counterText: '',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return hasil;
+  }
+
+  bool _pinValid(String? pin) =>
+      pin != null && pin.length >= 4 && pin.length <= 6;
+
+  /// Minta PIN baru + ulangi, simpan bila cocok.
+  Future<bool> _aturPinBaru() async {
+    final baru = await _dialogPin('Atur PIN', 'PIN baru (4-6 digit)');
+    if (!mounted) return false;
+    if (baru == null) return false;
+    if (!_pinValid(baru)) {
+      tampilPesan(context, 'PIN harus 4-6 digit angka');
+      return false;
+    }
+    final ulangi = await _dialogPin('Ulangi PIN', 'Ketik ulang PIN baru');
+    if (!mounted) return false;
+    if (ulangi != baru) {
+      tampilPesan(context, 'PIN ulangan tidak sama, dibatalkan');
+      return false;
+    }
+    await KunciPin.simpan(baru);
+    await _muatPin();
+    if (mounted) tampilPesan(context, 'Kunci PIN aktif');
+    return true;
+  }
+
+  Future<bool> _verifikasiPinLama() async {
+    final lama = await _dialogPin('Verifikasi PIN', 'Masukkan PIN saat ini');
+    if (!mounted || lama == null) return false;
+    final benar = await KunciPin.cocok(lama);
+    if (!benar && mounted) tampilPesan(context, 'PIN salah');
+    return benar;
+  }
+
+  Future<void> _togglePin(bool nilai) async {
+    if (nilai) {
+      if (_pinPunya) {
+        await KunciPin.setAktif(true);
+        await _muatPin();
+        if (mounted) tampilPesan(context, 'Kunci PIN aktif');
+      } else {
+        await _aturPinBaru();
+      }
+    } else {
+      if (await _verifikasiPinLama()) {
+        await KunciPin.setAktif(false);
+        await _muatPin();
+        if (mounted) tampilPesan(context, 'Kunci PIN dimatikan');
+      }
+    }
+  }
+
+  Future<void> _cekVersiBaru() async {
+    if (_cekVersiProses) return;
+    setState(() {
+      _cekVersiProses = true;
+      _hasilCekVersi = null;
+      _versiBaruAda = false;
+    });
+    try {
+      final res = await http
+          .get(Uri.parse(
+            'https://raw.githubusercontent.com/takterbatas/'
+            'bot-wa-panel/main/pubspec.yaml',
+          ))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) {
+        throw Exception('HTTP ${res.statusCode}');
+      }
+      final cocok = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+(\d+)',
+              multiLine: true)
+          .firstMatch(res.body);
+      if (cocok == null) throw Exception('versi tidak terbaca');
+      final versiJauh = cocok.group(1)!;
+      final buildJauh = int.tryParse(cocok.group(2)!) ?? 0;
+      List<int> bagian(String v) =>
+          v.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+      final a = bagian(versiJauh);
+      final b = bagian(versiAplikasi);
+      var lebihBaru = false;
+      for (var i = 0; i < 3; i++) {
+        if (a[i] != b[i]) {
+          lebihBaru = a[i] > b[i];
+          break;
+        }
+      }
+      if (a.toString() == b.toString()) {
+        lebihBaru = buildJauh > buildAplikasi;
+      }
+      if (!mounted) return;
+      setState(() {
+        _versiBaruAda = lebihBaru;
+        _hasilCekVersi = lebihBaru
+            ? 'Ada versi baru: $versiJauh+$buildJauh '
+                '(terpasang $versiAplikasi+$buildAplikasi). '
+                'Unduh APK terbaru dari halaman build GitHub.'
+            : 'Sudah versi terbaru ($versiAplikasi+$buildAplikasi).';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hasilCekVersi =
+            'Gagal memeriksa versi baru. Periksa koneksi internet '
+            'lalu coba lagi.';
+      });
+    } finally {
+      if (mounted) setState(() => _cekVersiProses = false);
     }
   }
 
@@ -3079,6 +3531,306 @@ class _TesBotPageState extends State<TesBotPage> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Statistik: angka hari ini, grafik 7 hari, pertanyaan terbanyak, export CSV
+// ---------------------------------------------------------------------------
+
+class StatistikPage extends StatefulWidget {
+  const StatistikPage({super.key});
+
+  @override
+  State<StatistikPage> createState() => _StatistikPageState();
+}
+
+class _StatistikPageState extends State<StatistikPage> {
+  Map<String, dynamic>? _data;
+  bool _memuat = true;
+  bool _exportProses = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  Future<void> _muat() async {
+    setState(() {
+      _memuat = true;
+      _error = null;
+    });
+    try {
+      final data = await Api.get('/stats');
+      if (!mounted) return;
+      setState(() => _data = data);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _memuat = false);
+    }
+  }
+
+  int _angka(String kunci) => (_data?[kunci] as num?)?.toInt() ?? 0;
+
+  Future<void> _exportCsv(String path, String namaFile, String label) async {
+    if (_exportProses) return;
+    setState(() => _exportProses = true);
+    try {
+      final isi = await Api.getText(path);
+      final tujuan = await FilePicker.platform.saveFile(
+        dialogTitle: 'Simpan $label',
+        fileName: namaFile,
+        type: FileType.custom,
+        allowedExtensions: ['csv'],
+        bytes: Uint8List.fromList(utf8.encode(isi)),
+      );
+      if (!mounted) return;
+      tampilPesan(
+        context,
+        tujuan == null ? 'Export dibatalkan' : '$label berhasil diexport',
+      );
+    } catch (e) {
+      if (mounted) {
+        tampilPesan(context, 'Export gagal. Periksa Bot Manager.');
+      }
+    } finally {
+      if (mounted) setState(() => _exportProses = false);
+    }
+  }
+
+  Widget _kartuAngka(IconData ikon, Color warna, String nilai, String label) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(ikon, color: warna, size: 24),
+            const SizedBox(height: 6),
+            Text(
+              nilai,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            ),
+            Text(label, style: TextStyle(color: Colors.grey.shade700)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _grafikMinggu(List<int> minggu) {
+    const namaHari = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+    final maks = minggu.fold<int>(0, (a, b) => b > a ? b : a);
+    final hariIni = DateTime.now();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Pesan Masuk 7 Hari Terakhir',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 150,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (var i = 0; i < minggu.length; i++)
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${minggu[i]}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            width: 26,
+                            height: maks == 0
+                                ? 4
+                                : 8 + (minggu[i] / maks) * 96,
+                            decoration: BoxDecoration(
+                              color: i == minggu.length - 1
+                                  ? hijauTerang
+                                  : hijauWa.withValues(alpha: 0.45),
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(6),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            namaHari[
+                                hariIni
+                                        .subtract(
+                                          Duration(
+                                            days: minggu.length - 1 - i,
+                                          ),
+                                        )
+                                        .weekday -
+                                    1],
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade700,
+                              fontWeight: i == minggu.length - 1
+                                  ? FontWeight.w800
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final minggu = ((_data?['week'] as List?) ?? const [])
+        .map((e) => (e as num?)?.toInt() ?? 0)
+        .toList();
+    while (minggu.length < 7) {
+      minggu.insert(0, 0);
+    }
+    final teratas = ((_data?['topQuestions'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    return Scaffold(
+      appBar: appBarHijau(
+        'Statistik',
+        actions: [
+          IconButton(
+            tooltip: 'Muat ulang',
+            icon: const Icon(Icons.refresh),
+            onPressed: _memuat ? null : _muat,
+          ),
+        ],
+      ),
+      body: _memuat
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              children: [
+                if (_error != null) ...[
+                  KartuError(pesan: _error!, onCobaLagi: _muat),
+                  const SizedBox(height: 12),
+                ],
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 1.55,
+                  children: [
+                    _kartuAngka(Icons.call_received, hijauGelap,
+                        '${_angka('todayIn')}', 'Pesan masuk hari ini'),
+                    _kartuAngka(Icons.call_made, const Color(0xFF1565C0),
+                        '${_angka('todayOut')}', 'Pesan keluar hari ini'),
+                    _kartuAngka(Icons.help_outline, const Color(0xFFAD1457),
+                        '${_angka('unanswered')}', 'Belum terjawab'),
+                    _kartuAngka(Icons.people, const Color(0xFFE65100),
+                        '${_angka('contacts')}', 'Kontak tersimpan'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                _grafikMinggu(minggu.sublist(minggu.length - 7)),
+                const SizedBox(height: 16),
+                const Text(
+                  'Pertanyaan Terbanyak',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                if (teratas.isEmpty)
+                  const Text(
+                    'Belum ada data pertanyaan. Setelah bot menerima '
+                    'pesan, pertanyaan yang paling sering masuk tampil di sini.',
+                  )
+                else
+                  for (var i = 0; i < teratas.length; i++)
+                    Card(
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: hijauTerang,
+                          child: Text(
+                            '${i + 1}',
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                        ),
+                        title: Text('${teratas[i]['text'] ?? ''}'),
+                        trailing: Chip(
+                          label: Text(
+                            '${(teratas[i]['count'] as num?)?.toInt() ?? 0}x',
+                          ),
+                        ),
+                      ),
+                    ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Export Data (CSV)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'File CSV bisa dibuka di Excel atau Google Sheets.',
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _exportProses
+                            ? null
+                            : () => _exportCsv(
+                                  '/export/contacts',
+                                  'kontak-bot.csv',
+                                  'Kontak CSV',
+                                ),
+                        icon: const Icon(Icons.people_outline),
+                        label: const Text('Export Kontak'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _exportProses
+                            ? null
+                            : () => _exportCsv(
+                                  '/export/chats',
+                                  'log-chat.csv',
+                                  'Log CSV',
+                                ),
+                        icon: const Icon(Icons.description_outlined),
+                        label: const Text('Export Log'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_exportProses) ...[
+                  const SizedBox(height: 12),
+                  const Center(child: CircularProgressIndicator()),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
 class PengaturanPage extends StatefulWidget {
   final bool tampilKembali;
 
@@ -3095,6 +3847,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
   final TextEditingController _nomor = TextEditingController();
   final TextEditingController _server = TextEditingController();
   final TextEditingController _maxToken = TextEditingController();
+  final TextEditingController _pesanLuarJam = TextEditingController();
 
   // Provider AI: nilai, label, base URL bawaan, contoh model.
   static const Map<String, Map<String, String>> _providerTersedia = {
@@ -3138,11 +3891,20 @@ class _PengaturanPageState extends State<PengaturanPage> {
   bool _menyimpan = false;
   bool _backupProses = false;
   String? _error;
+  bool _jamLayananAktif = false;
+  TimeOfDay _jamMulai = const TimeOfDay(hour: 7, minute: 0);
+  TimeOfDay _jamSelesai = const TimeOfDay(hour: 21, minute: 0);
+  bool _pinAktif = false;
+  bool _pinPunya = false;
+  bool _cekVersiProses = false;
+  String? _hasilCekVersi;
+  bool _versiBaruAda = false;
 
   @override
   void initState() {
     super.initState();
     _server.text = Api.baseUrl;
+    _muatPin();
     _muat();
   }
 
@@ -3154,6 +3916,7 @@ class _PengaturanPageState extends State<PengaturanPage> {
     _nomor.dispose();
     _server.dispose();
     _maxToken.dispose();
+    _pesanLuarJam.dispose();
     super.dispose();
   }
 
@@ -3179,6 +3942,14 @@ class _PengaturanPageState extends State<PengaturanPage> {
         _ragMode = data['ragMode'] == true;
         _maxToken.text =
             ((data['maxTokens'] as num?)?.toInt() ?? 1000).toString();
+        _jamLayananAktif = data['serviceHoursEnabled'] == true;
+        _jamMulai = _parseJam(data['serviceStart'], _jamMulai);
+        _jamSelesai = _parseJam(data['serviceEnd'], _jamSelesai);
+        _pesanLuarJam.text = (data['serviceMessage'] ??
+                'Terima kasih sudah menghubungi kami. Saat ini di luar '
+                    'jam layanan, pesan Anda akan kami balas pada jam '
+                    'layanan berikutnya.')
+            .toString();
       });
     } catch (e) {
       if (!mounted) return;
@@ -3221,6 +3992,10 @@ class _PengaturanPageState extends State<PengaturanPage> {
         'waNumber': _nomor.text.replaceAll(RegExp(r'\D'), ''),
         'ragMode': _ragMode,
         'maxTokens': maxToken,
+        'serviceHoursEnabled': _jamLayananAktif,
+        'serviceStart': _formatJam(_jamMulai),
+        'serviceEnd': _formatJam(_jamSelesai),
+        'serviceMessage': _pesanLuarJam.text.trim(),
       };
       if (_apiKey.text.trim().isNotEmpty) {
         body['apiKey'] = _apiKey.text.trim();
@@ -3351,6 +4126,8 @@ class _PengaturanPageState extends State<PengaturanPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Segarkan status PIN (bisa berubah dari halaman Pengaturan lain).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _muatPin());
     return Scaffold(
       appBar: appBarHijau('Pengaturan'),
       body: _memuat
@@ -3496,6 +4273,75 @@ class _PengaturanPageState extends State<PengaturanPage> {
                     decoration: const InputDecoration(hintText: '1000'),
                   ),
                 ),
+                _judulBagian(Icons.schedule, 'Jam Layanan'),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Aktifkan jam layanan',
+                        style: TextStyle(fontSize: 16),
+                      ),
+                    ),
+                    Switch(
+                      value: _jamLayananAktif,
+                      onChanged: (nilai) =>
+                          setState(() => _jamLayananAktif = nilai),
+                    ),
+                  ],
+                ),
+                const Text(
+                  'Di luar jam ini bot membalas teks di bawah dan '
+                  'tidak menjawab dengan AI.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final dipilih = await showTimePicker(
+                            context: context,
+                            initialTime: _jamMulai,
+                            helpText: 'Jam mulai layanan',
+                          );
+                          if (dipilih != null && mounted) {
+                            setState(() => _jamMulai = dipilih);
+                          }
+                        },
+                        icon: const Icon(Icons.access_time),
+                        label: Text('Mulai ${_formatJam(_jamMulai)}'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final dipilih = await showTimePicker(
+                            context: context,
+                            initialTime: _jamSelesai,
+                            helpText: 'Jam selesai layanan',
+                          );
+                          if (dipilih != null && mounted) {
+                            setState(() => _jamSelesai = dipilih);
+                          }
+                        },
+                        icon: const Icon(Icons.access_time_filled),
+                        label: Text('Selesai ${_formatJam(_jamSelesai)}'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _pesanLuarJam,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Balasan di luar jam layanan',
+                    alignLabelWithHint: true,
+                  ),
+                ),
                 const SizedBox(height: 22),
                 FilledButton.icon(
                   onPressed: _menyimpan ? null : _simpan,
@@ -3565,6 +4411,110 @@ class _PengaturanPageState extends State<PengaturanPage> {
                 if (_backupProses) ...[
                   const SizedBox(height: 12),
                   const Center(child: CircularProgressIndicator()),
+                ],
+                _judulBagian(Icons.lock_outline, 'Kunci PIN Aplikasi'),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Kunci aplikasi dengan PIN',
+                        style: TextStyle(fontSize: 16),
+                      ),
+                    ),
+                    Switch(
+                      value: _pinAktif,
+                      onChanged: _togglePin,
+                    ),
+                  ],
+                ),
+                const Text(
+                  'Bila aktif, setiap membuka aplikasi harus memasukkan '
+                  'PIN 4-6 digit dulu. PIN tersimpan lokal di HP ini.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                if (_pinPunya) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            if (await _verifikasiPinLama()) {
+                              await _aturPinBaru();
+                            }
+                          },
+                          icon: const Icon(Icons.pin_outlined),
+                          label: const Text('Ubah PIN'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            if (await _verifikasiPinLama()) {
+                              await KunciPin.hapus();
+                              await _muatPin();
+                              if (context.mounted) {
+                                tampilPesan(context, 'PIN dihapus');
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.lock_open_outlined),
+                          label: const Text('Hapus PIN'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                _judulBagian(Icons.info_outline, 'Tentang'),
+                Text(
+                  'Bot WA Panel versi $versiAplikasi+$buildAplikasi',
+                  style: const TextStyle(fontSize: 15),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _cekVersiProses ? null : _cekVersiBaru,
+                  icon: const Icon(Icons.system_update_outlined),
+                  label: Text(
+                    _cekVersiProses
+                        ? 'Memeriksa...'
+                        : 'Cek Versi Baru',
+                  ),
+                ),
+                if (_hasilCekVersi != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _hasilCekVersi!,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.4,
+                      color: _versiBaruAda ? hijauGelap : null,
+                      fontWeight:
+                          _versiBaruAda ? FontWeight.w700 : FontWeight.normal,
+                    ),
+                  ),
+                ],
+                if (_versiBaruAda) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      final berhasil = await launchUrl(
+                        Uri.parse(
+                          'https://github.com/takterbatas/'
+                          'bot-wa-panel/actions',
+                        ),
+                        mode: LaunchMode.externalApplication,
+                      );
+                      if (!berhasil && context.mounted) {
+                        tampilPesan(
+                          context,
+                          'Tidak bisa membuka halaman build',
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('Buka Halaman Build'),
+                  ),
                 ],
               ],
             ),

@@ -327,6 +327,10 @@ const server = http.createServer((req, res) => {
                         blastDelayMin: parseInt(env.BLAST_DELAY_MIN || "20", 10) || 20,
                         blastDelayMax: parseInt(env.BLAST_DELAY_MAX || "60", 10) || 60,
                         blastDailyLimit: parseInt(env.BLAST_DAILY_LIMIT || "50", 10) || 50,
+                        serviceHoursEnabled: (env.SERVICE_HOURS_ENABLED || "").toLowerCase() === "true",
+                        serviceStart: env.SERVICE_START || "07:00",
+                        serviceEnd: env.SERVICE_END || "21:00",
+                        serviceMessage: env.SERVICE_MESSAGE || "Terima kasih sudah menghubungi kami. Saat ini di luar jam layanan, pesan Anda akan kami balas pada jam layanan berikutnya.",
                     });
                 }
                 case "PUT /settings": {
@@ -341,8 +345,55 @@ const server = http.createServer((req, res) => {
                     if (data.blastDelayMin !== undefined) env.BLAST_DELAY_MIN = String(Math.max(5, parseInt(data.blastDelayMin, 10) || 20));
                     if (data.blastDelayMax !== undefined) env.BLAST_DELAY_MAX = String(Math.max(5, parseInt(data.blastDelayMax, 10) || 60));
                     if (data.blastDailyLimit !== undefined) env.BLAST_DAILY_LIMIT = String(Math.max(1, parseInt(data.blastDailyLimit, 10) || 50));
+                    if (data.serviceHoursEnabled !== undefined) env.SERVICE_HOURS_ENABLED = data.serviceHoursEnabled ? "true" : "false";
+                    if (data.serviceStart) env.SERVICE_START = String(data.serviceStart);
+                    if (data.serviceEnd) env.SERVICE_END = String(data.serviceEnd);
+                    if (data.serviceMessage !== undefined) env.SERVICE_MESSAGE = String(data.serviceMessage).replace(/\n/g, "\\n");
                     tulisEnv(env);
                     return kirim(res, 200, { ok: true });
+                }
+                case "GET /stats": {
+                    const chats = bacaFile("chats.jsonl").split("\n").filter(Boolean)
+                        .map(b => { try { return JSON.parse(b); } catch (e) { return null; } }).filter(Boolean);
+                    const hariIni = new Date(); hariIni.setHours(0, 0, 0, 0);
+                    const week = [];
+                    for (let i = 6; i >= 0; i--) {
+                        const awal = hariIni.getTime() - i * 86400000;
+                        week.push(chats.filter(c => c.direction === "in" && c.time >= awal && c.time < awal + 86400000).length);
+                    }
+                    const hitung = {};
+                    for (const c of chats) if (c.direction === "in") {
+                        const k = String(c.text || "").trim().toLowerCase().slice(0, 80);
+                        if (k) hitung[k] = (hitung[k] || 0) + 1;
+                    }
+                    const topQuestions = Object.entries(hitung).sort((a, b) => b[1] - a[1]).slice(0, 10)
+                        .map(([text, count]) => ({ text, count }));
+                    const belum = bacaFile("unanswered.jsonl").split("\n").filter(Boolean).length;
+                    return kirim(res, 200, {
+                        todayIn: chats.filter(c => c.direction === "in" && c.time >= hariIni.getTime()).length,
+                        todayOut: chats.filter(c => c.direction === "out" && c.time >= hariIni.getTime()).length,
+                        week, unanswered: belum,
+                        contacts: bacaJSON("contacts.json", []).length, topQuestions,
+                    });
+                }
+                case "GET /export/contacts": {
+                    const baris = ["nama,nomor,grup,optin"];
+                    for (const k of bacaJSON("contacts.json", []))
+                        baris.push([k.name || "", k.number || "", k.group || "", k.optIn ? "ya" : "tidak"]
+                            .map(x => '"' + String(x).replace(/"/g, '""') + '"').join(","));
+                    res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8" });
+                    return res.end(baris.join("\n"));
+                }
+                case "GET /export/chats": {
+                    const baris = ["waktu,nomor,arah,pesan"];
+                    for (const b of bacaFile("chats.jsonl").split("\n").filter(Boolean)) {
+                        try { const c = JSON.parse(b);
+                            baris.push([new Date(c.time).toISOString(), c.from || "", c.direction || "", c.text || ""]
+                                .map(x => '"' + String(x).replace(/"/g, '""') + '"').join(","));
+                        } catch (e) {}
+                    }
+                    res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8" });
+                    return res.end(baris.join("\n"));
                 }
                 case "GET /menu":
                     return kirim(res, 200, { text: bacaFile("menu.txt") });

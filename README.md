@@ -14,14 +14,14 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.8.0)
+## Halaman (v1.9.0)
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 
 - **Beranda** — header AI WhatsApp Bot Manager (ikon Pemeriksaan Awal di
   kanan atas), kartu status bot dengan switch jalankan/berhentikan, grid
   menu Bot, Prompt, Knowledge Base, Log, Blast & Jadwal, Menu & Kata
-  Kunci, Panduan Instalasi, Belum Terjawab, Tes Bot, dan Pengaturan.
+  Kunci, Panduan Instalasi, Belum Terjawab, Tes Bot, Statistik, dan Pengaturan.
 - **Pemeriksaan Awal** — modal yang muncul otomatis saat aplikasi dibuka
   bila ada yang belum beres (Bot Manager, Bot Berjalan, WhatsApp
   Terhubung, Kunci API), dan bisa dibuka manual dari ikon di Beranda.
@@ -69,6 +69,20 @@ Bottom navigation: **Beranda, Log, Pengaturan**.
   sebagai awalan, tinggal dilengkapi jawabannya.
 - **Tes Bot** — simulator chat untuk menguji jawaban bot tanpa terkirim
   ke WhatsApp.
+- **Statistik** — kartu pesan masuk/keluar hari ini, belum terjawab,
+  dan kontak; bar chart pesan masuk 7 hari terakhir; daftar pertanyaan
+  terbanyak; export kontak dan log chat ke file CSV (`GET /stats`,
+  `GET /export/contacts`, `GET /export/chats`).
+- **Jam Layanan** (di Pengaturan) — switch aktif, jam mulai/selesai
+  (time picker), dan teks balasan di luar jam; tersimpan lewat
+  `PUT /settings` (`serviceHoursEnabled`, `serviceStart`, `serviceEnd`,
+  `serviceMessage`).
+- **Kunci PIN Aplikasi** (di Pengaturan) — PIN 4-6 digit tersimpan lokal
+  sebagai hash sederhana; bila aktif, layar PIN pad tampil sebelum
+  Beranda setiap aplikasi dibuka. Ubah/hapus PIN wajib verifikasi PIN lama.
+- **Tentang / Cek Versi Baru** (di Pengaturan) — menampilkan versi
+  terpasang dan membandingkannya dengan `version` di `pubspec.yaml`
+  repo GitHub; bila ada yang lebih baru, tombol membuka halaman Actions.
 - **Pengaturan** — provider AI fleksibel (Gemini gratis, Vercel, OpenAI,
   OpenRouter, DeepSeek, custom), API key, model bebas, nomor bot, alamat
   server (tersimpan lokal, default `http://127.0.0.1:3030`), Mode RAG,
