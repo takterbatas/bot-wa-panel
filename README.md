@@ -202,3 +202,5 @@ config `fixed`), jadi versi baru bisa diinstall menimpa versi lama
 tanpa uninstall — syarat wajib agar update dalam aplikasi mulus.
 Data bot (prompt, knowledge base, sesi WhatsApp) tersimpan di Termux,
 bukan di APK, jadi mengganti APK tidak menghapus data bot.
+
+<!-- build ulang v2.0.0 -->
