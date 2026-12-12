@@ -27,7 +27,7 @@ jobs:
       - name: Generate folder Android
         run: flutter create --platforms=android --project-name bot_wa_panel .
 
-      - name: Atur AndroidManifest (label, izin INTERNET + kontak, cleartext localhost)
+      - name: Atur AndroidManifest (label, izin, FileProvider APK, cleartext localhost)
         run: |
           python3 - <<'PY'
           import re
@@ -70,14 +70,51 @@ jobs:
                   1,
               )
 
-          # Package visibility Android 11+: tanpa ini intent RUN_COMMAND
-          # ke com.termux diblokir (PackageSetting BLOCKED di logcat)
-          if "<queries>" not in xml:
+          # Izin memasang APK hasil unduhan (update dalam aplikasi).
+          # Pengguna tetap harus mengizinkan "install aplikasi tidak
+          # dikenal" untuk aplikasi ini sekali di pengaturan Android.
+          if "android.permission.REQUEST_INSTALL_PACKAGES" not in xml:
               xml = xml.replace(
                   "<application",
-                  '<queries>\n        <package android:name="com.termux" />\n    </queries>\n\n    <application',
+                  '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application',
                   1,
               )
+
+          # Package visibility Android 11+: tanpa ini intent RUN_COMMAND
+          # ke com.termux diblokir (PackageSetting BLOCKED di logcat).
+          # Template flutter create sudah punya <queries> sendiri
+          # (PROCESS_TEXT), jadi sisipkan package Termux ke dalamnya
+          # bila blok itu sudah ada.
+          if '<package android:name="com.termux"' not in xml:
+              if "<queries>" in xml:
+                  xml = xml.replace(
+                      "<queries>",
+                      '<queries>\n        <package android:name="com.termux" />',
+                      1,
+                  )
+              else:
+                  xml = xml.replace(
+                      "<application",
+                      '<queries>\n        <package android:name="com.termux" />\n    </queries>\n\n    <application',
+                      1,
+                  )
+
+          # FileProvider untuk membuka APK unduhan ke installer sistem
+          # (update dalam aplikasi). Authorities harus sama dengan yang
+          # dipakai MainActivity: packageName + ".fileprovider".
+          if "androidx.core.content.FileProvider" not in xml:
+              provider = (
+                  "    <provider\n"
+                  '            android:name="androidx.core.content.FileProvider"\n'
+                  '            android:authorities="${applicationId}.fileprovider"\n'
+                  '            android:exported="false"\n'
+                  '            android:grantUriPermissions="true">\n'
+                  "            <meta-data\n"
+                  '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                  '                android:resource="@xml/file_paths" />\n'
+                  "        </provider>\n    "
+              )
+              xml = xml.replace("</application>", provider + "</application>", 1)
 
           # Izinkan HTTP biasa ke 127.0.0.1 (Bot Manager lokal)
           if "usesCleartextTraffic" not in xml:
@@ -92,7 +129,20 @@ jobs:
           print("AndroidManifest OK")
           PY
 
-      - name: Pasang handler izin Termux di MainActivity
+      - name: Buat file_paths.xml untuk FileProvider APK unduhan
+        run: |
+          mkdir -p android/app/src/main/res/xml
+          cat > android/app/src/main/res/xml/file_paths.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <cache-path name="cache" path="." />
+              <files-path name="files" path="." />
+              <external-cache-path name="external_cache" path="." />
+          </paths>
+          EOF
+          cat android/app/src/main/res/xml/file_paths.xml
+
+      - name: Pasang handler native di MainActivity (Termux + pasang APK)
         run: |
           python3 - <<'PY'
           import glob, re
@@ -115,9 +165,11 @@ jobs:
           import android.net.Uri
           import android.os.Build
           import android.provider.Settings
+          import androidx.core.content.FileProvider
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
+          import java.io.File
 
           class MainActivity : FlutterActivity() {
               private var hasilIzin: MethodChannel.Result? = null
@@ -143,6 +195,11 @@ jobs:
                               }
                           }
                           "jalankanPerintahTermux" -> {
+                              // RUN_COMMAND adalah SERVICE Termux, bukan
+                              // activity: intent harus eksplisit ke komponen
+                              // com.termux.app.RunCommandService dan dikirim
+                              // dengan startService. Intent activity
+                              // (action + package saja) tidak pernah sampai.
                               try {
                                   val perintah =
                                       call.argument<String>("perintah") ?: ""
@@ -169,6 +226,10 @@ jobs:
                                           true
                                       )
                                   }
+                                  // startService mengembalikan null bila
+                                  // service tidak ditemukan / Termux belum
+                                  // terinstall; melempar SecurityException
+                                  // bila izin RUN_COMMAND belum diberikan.
                                   result.success(startService(intent) != null)
                               } catch (e: Exception) {
                                   result.success(false)
@@ -202,6 +263,78 @@ jobs:
                                   result.success(true)
                               } catch (e: Exception) {
                                   result.success(false)
+                              }
+                          }
+                          "folderUnduhan" -> {
+                              // Folder cache aplikasi: tempat Dart
+                              // menyimpan APK unduhan update. Folder ini
+                              // tercakup cache-path di file_paths.xml,
+                              // jadi FileProvider bisa membagikannya ke
+                              // installer sistem.
+                              result.success(cacheDir.absolutePath)
+                          }
+                          "pasangApk" -> {
+                              // Buka installer sistem untuk APK unduhan.
+                              // Return: "ok" installer terbuka, "izin"
+                              // pengguna diarahkan mengizinkan install
+                              // aplikasi tidak dikenal dulu, selain itu
+                              // pesan kegagalan.
+                              try {
+                                  val path =
+                                      call.argument<String>("path") ?: ""
+                                  val berkas = File(path)
+                                  when {
+                                      path.isEmpty() || !berkas.exists() ->
+                                          result.success(
+                                              "File APK tidak ditemukan: $path"
+                                          )
+                                      Build.VERSION.SDK_INT >= 26 &&
+                                          !packageManager
+                                              .canRequestPackageInstalls() -> {
+                                          startActivity(
+                                              Intent(
+                                                  Settings
+                                                      .ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                  Uri.parse(
+                                                      "package:$packageName"
+                                                  )
+                                              ).addFlags(
+                                                  Intent.FLAG_ACTIVITY_NEW_TASK
+                                              )
+                                          )
+                                          result.success("izin")
+                                      }
+                                      else -> {
+                                          val uri = FileProvider.getUriForFile(
+                                              this,
+                                              "$packageName.fileprovider",
+                                              berkas
+                                          )
+                                          val intent = Intent(
+                                              Intent.ACTION_VIEW
+                                          ).apply {
+                                              setDataAndType(
+                                                  uri,
+                                                  "application/vnd.android" +
+                                                      ".package-archive"
+                                              )
+                                              addFlags(
+                                                  Intent
+                                                      .FLAG_GRANT_READ_URI_PERMISSION
+                                              )
+                                              addFlags(
+                                                  Intent.FLAG_ACTIVITY_NEW_TASK
+                                              )
+                                          }
+                                          startActivity(intent)
+                                          result.success("ok")
+                                      }
+                                  }
+                              } catch (e: Exception) {
+                                  result.success(
+                                      e.message
+                                          ?: "Gagal membuka installer APK"
+                                  )
                               }
                           }
                           else -> result.notImplemented()
@@ -272,7 +405,7 @@ jobs:
           if "isCoreLibraryDesugaringEnabled" not in gradle:
               gradle = gradle.replace("    compileOptions {", "    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
           if "desugar_jdk_libs" not in gradle:
-              gradle += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              gradle += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' 
           with open(path, "w", encoding="utf-8") as f:
               f.write(gradle)
           print("Signing tetap OK")
@@ -289,3 +422,20 @@ jobs:
         with:
           name: bot-wa-panel-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      # Salinan APK bernama versi untuk dijadikan asset GitHub Release
+      # secara manual (pola BotWA-v<versi>.apk, mis. BotWA-v2.0.0.apk).
+      # Asset Release itulah yang diunduh fitur update dalam aplikasi.
+      # Workflow ini sengaja TIDAK membuat Release sendiri.
+      - name: Salin APK rilis bernama versi
+        run: |
+          VERSI=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          echo "Versi dari pubspec.yaml: $VERSI"
+          cp build/app/outputs/flutter-apk/app-release.apk "BotWA-v${VERSI}.apk"
+          ls -lh BotWA-v*.apk
+
+      - name: Upload APK rilis bernama versi
+        uses: actions/upload-artifact@v4
+        with:
+          name: bot-wa-panel-apk-rilis
+          path: BotWA-v*.apk
