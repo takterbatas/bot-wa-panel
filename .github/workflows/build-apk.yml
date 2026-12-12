@@ -70,6 +70,15 @@ jobs:
                   1,
               )
 
+          # Package visibility Android 11+: tanpa ini intent RUN_COMMAND
+          # ke com.termux diblokir (PackageSetting BLOCKED di logcat)
+          if "<queries>" not in xml:
+              xml = xml.replace(
+                  "<application",
+                  '<queries>\n        <package android:name="com.termux" />\n    </queries>\n\n    <application',
+                  1,
+              )
+
           # Izinkan HTTP biasa ke 127.0.0.1 (Bot Manager lokal)
           if "usesCleartextTraffic" not in xml:
               xml = xml.replace(
@@ -81,6 +90,144 @@ jobs:
           with open(path, "w", encoding="utf-8") as f:
               f.write(xml)
           print("AndroidManifest OK")
+          PY
+
+      - name: Pasang handler izin Termux di MainActivity
+        run: |
+          python3 - <<'PY'
+          import glob, re
+          kandidat = glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True)
+          if not kandidat:
+              raise SystemExit("MainActivity.kt tidak ditemukan")
+          path = kandidat[0]
+          with open(path, encoding="utf-8") as f:
+              isi = f.read()
+          if "bot_wa_panel/termux" in isi:
+              print("Handler izin Termux sudah ada, dilewati")
+          else:
+              m = re.search(r"^package\s+([\w.]+)", isi, re.M)
+              paket = m.group(1) if m else "com.example.bot_wa_panel"
+              isi = """package PAKET
+
+          import android.content.ComponentName
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.provider.Settings
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {
+              private var hasilIzin: MethodChannel.Result? = null
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(
+                      flutterEngine.dartExecutor.binaryMessenger,
+                      "bot_wa_panel/termux"
+                  ).setMethodCallHandler { call, result ->
+                      when (call.method) {
+                          "mintaIzinRunCommand" -> {
+                              val izin = "com.termux.permission.RUN_COMMAND"
+                              if (Build.VERSION.SDK_INT < 23 ||
+                                  checkSelfPermission(izin) ==
+                                      PackageManager.PERMISSION_GRANTED
+                              ) {
+                                  result.success(true)
+                              } else {
+                                  hasilIzin?.success(false)
+                                  hasilIzin = result
+                                  requestPermissions(arrayOf(izin), 3030)
+                              }
+                          }
+                          "jalankanPerintahTermux" -> {
+                              try {
+                                  val perintah =
+                                      call.argument<String>("perintah") ?: ""
+                                  val intent = Intent().apply {
+                                      component = ComponentName(
+                                          "com.termux",
+                                          "com.termux.app.RunCommandService"
+                                      )
+                                      action = "com.termux.RUN_COMMAND"
+                                      putExtra(
+                                          "com.termux.RUN_COMMAND_PATH",
+                                          "/data/data/com.termux/files/usr/bin/bash"
+                                      )
+                                      putExtra(
+                                          "com.termux.RUN_COMMAND_ARGUMENTS",
+                                          arrayOf("-c", perintah)
+                                      )
+                                      putExtra(
+                                          "com.termux.RUN_COMMAND_WORKDIR",
+                                          "/data/data/com.termux/files/home"
+                                      )
+                                      putExtra(
+                                          "com.termux.RUN_COMMAND_BACKGROUND",
+                                          true
+                                      )
+                                  }
+                                  result.success(startService(intent) != null)
+                              } catch (e: Exception) {
+                                  result.success(false)
+                              }
+                          }
+                          "bukaTermux" -> {
+                              try {
+                                  val intent = packageManager
+                                      .getLaunchIntentForPackage("com.termux")
+                                  if (intent == null) {
+                                      result.success(false)
+                                  } else {
+                                      intent.addFlags(
+                                          Intent.FLAG_ACTIVITY_NEW_TASK
+                                      )
+                                      startActivity(intent)
+                                      result.success(true)
+                                  }
+                              } catch (e: Exception) {
+                                  result.success(false)
+                              }
+                          }
+                          "bukaPengaturanAplikasi" -> {
+                              try {
+                                  startActivity(
+                                      Intent(
+                                          Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                          Uri.parse("package:$packageName")
+                                      ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                  )
+                                  result.success(true)
+                              } catch (e: Exception) {
+                                  result.success(false)
+                              }
+                          }
+                          else -> result.notImplemented()
+                      }
+                  }
+              }
+
+              override fun onRequestPermissionsResult(
+                  requestCode: Int,
+                  permissions: Array<out String>,
+                  grantResults: IntArray
+              ) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                  if (requestCode == 3030) {
+                      hasilIzin?.success(
+                          grantResults.isNotEmpty() &&
+                              grantResults[0] == PackageManager.PERMISSION_GRANTED
+                      )
+                      hasilIzin = null
+                  }
+              }
+          }
+          """.replace("PAKET", paket)
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(isi)
+              print("Handler izin Termux terpasang di", path)
           PY
 
       - name: Pasang kunci tanda tangan tetap
