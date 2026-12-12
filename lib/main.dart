@@ -16,8 +16,8 @@ const Color hijauWa = Color(0xFF128C7E);
 const Color hijauTerang = Color(0xFF0B9B4D);
 const Color hijauGelap = Color(0xFF056B3A);
 const String alamatDefault = 'http://127.0.0.1:3030';
-const String versiAplikasi = '1.9.0';
-const int buildAplikasi = 11;
+const String versiAplikasi = '1.9.1';
+const int buildAplikasi = 12;
 const String pesanManagerMati =
     'Bot Manager belum berjalan. Ketuk ikon Pemeriksaan Awal di Beranda '
     'lalu Aktifkan Sekarang, atau buka Termux dan jalankan: '
@@ -876,11 +876,43 @@ Future<HasilPemeriksaan> periksaAwal() async {
   );
 }
 
+/// Saluran ke kode Android (MainActivity) untuk izin runtime Termux.
+const MethodChannel _saluranTermux = MethodChannel('bot_wa_panel/termux');
+
+/// Minta izin runtime com.termux.permission.RUN_COMMAND. Izin ini
+/// berbahaya (dangerous) sehingga Android tidak memberikannya hanya
+/// karena tercantum di manifest: harus diminta saat aplikasi berjalan,
+/// kalau tidak intent RUN_COMMAND diabaikan/ditolak diam-diam dan
+/// tombol Aktifkan tidak menyalakan apa pun.
+Future<bool> mintaIzinRunCommand() async {
+  try {
+    final hasil =
+        await _saluranTermux.invokeMethod<bool>('mintaIzinRunCommand');
+    return hasil ?? false;
+  } catch (e) {
+    return false;
+  }
+}
+
+/// Buka Pengaturan > Aplikasi > Bot WA Panel agar pengguna memberi izin
+/// "Jalankan perintah di lingkungan Termux" secara manual.
+Future<void> bukaPengaturanAplikasi() async {
+  try {
+    await _saluranTermux.invokeMethod<bool>('bukaPengaturanAplikasi');
+  } catch (e) {
+    // Abaikan: pesan di modal sudah menjelaskan jalurnya manual.
+  }
+}
+
 /// Menyalakan Bot Manager + bot di Termux lewat intent RUN_COMMAND resmi
 /// Termux, tanpa pengguna mengetik apa pun. Syarat sekali saja di Termux:
 /// allow-external-apps=true di ~/.termux/termux.properties (ada di Panduan
-/// Instalasi) dan izin com.termux.permission.RUN_COMMAND di aplikasi ini.
-Future<void> aktifkanLewatTermux() async {
+/// Instalasi). Mengembalikan false bila izin runtime RUN_COMMAND ditolak
+/// pengguna; melempar error bila intent gagal dikirim (mis. Termux belum
+/// terinstall).
+Future<bool> aktifkanLewatTermux() async {
+  final diizinkan = await mintaIzinRunCommand();
+  if (!diizinkan) return false;
   const perintah =
       'termux-wake-lock; cd ~/bot-baileys && '
       '(curl -s -m 3 http://127.0.0.1:3030/status >/dev/null || '
@@ -902,6 +934,7 @@ Future<void> aktifkanLewatTermux() async {
     },
   );
   await intent.launch();
+  return true;
 }
 
 /// Tampilkan modal Pemeriksaan Awal. Bila [hanyaBilaBelumBeres] true
@@ -938,6 +971,7 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
   bool _memeriksa = true;
   bool _mengaktifkan = false;
   String? _pesanGagal;
+  bool _izinTermuxDitolak = false;
   Timer? _timerPolling;
   int _percobaanPolling = 0;
 
@@ -964,6 +998,7 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
       if (hasil.managerTerhubung) {
         _mengaktifkan = false;
         _pesanGagal = null;
+        _izinTermuxDitolak = false;
         _timerPolling?.cancel();
       }
     });
@@ -973,10 +1008,25 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
     setState(() {
       _mengaktifkan = true;
       _pesanGagal = null;
+      _izinTermuxDitolak = false;
       _percobaanPolling = 0;
     });
     try {
-      await aktifkanLewatTermux();
+      final terkirim = await aktifkanLewatTermux();
+      if (!terkirim) {
+        if (!mounted) return;
+        setState(() {
+          _mengaktifkan = false;
+          _izinTermuxDitolak = true;
+          _pesanGagal =
+              'Izin menjalankan perintah di Termux belum diberikan, '
+              'jadi aplikasi tidak bisa menyalakan bot. Ketuk tombol '
+              'di bawah, lalu buka Izin dan izinkan "Jalankan perintah '
+              'di lingkungan Termux", sesudah itu ketuk Aktifkan '
+              'Sekarang lagi.';
+        });
+        return;
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1158,10 +1208,23 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
                       style: const TextStyle(fontSize: 14, height: 1.35),
                     ),
                     const SizedBox(height: 10),
-                    FilledButton.icon(
-                      onPressed: () => _bukaHalaman(const PanduanPage()),
-                      icon: const Icon(Icons.menu_book),
-                      label: const Text('Buka Panduan Instalasi'),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        if (_izinTermuxDitolak)
+                          FilledButton.icon(
+                            onPressed: bukaPengaturanAplikasi,
+                            icon: const Icon(Icons.settings),
+                            label: const Text('Buka Pengaturan Aplikasi'),
+                          ),
+                        FilledButton.icon(
+                          onPressed: () =>
+                              _bukaHalaman(const PanduanPage()),
+                          icon: const Icon(Icons.menu_book),
+                          label: const Text('Buka Panduan Instalasi'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -4595,7 +4658,9 @@ class _PanduanPageState extends State<PanduanPage> {
           'lagi. Setelah langkah ini, bila HP mati atau restart Anda '
           'tidak perlu membuka Termux dan mengetik kode lagi: cukup '
           'buka aplikasi ini dan ketuk Aktifkan Sekarang di modal '
-          'Pemeriksaan Awal.',
+          'Pemeriksaan Awal. Pertama kali tombol itu diketuk, aplikasi '
+          'akan meminta izin menjalankan perintah di Termux: ketuk '
+          'Izinkan. Izin itu hanya diminta sekali.',
       labelTombol: 'Salin Perintah',
       salinPerintah: true,
       perintah:

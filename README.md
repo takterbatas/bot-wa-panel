@@ -14,7 +14,13 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.9.0)
+## Halaman (v1.9.1)
+
+v1.9.1: tombol Aktifkan Sekarang kini meminta izin runtime
+`com.termux.permission.RUN_COMMAND` sebelum mengirim intent ke Termux
+(izin berbahaya tidak diberikan Android hanya lewat manifest). Bila
+izin ditolak, modal Pemeriksaan Awal menampilkan tombol Buka
+Pengaturan Aplikasi untuk memberi izin manual.
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 
