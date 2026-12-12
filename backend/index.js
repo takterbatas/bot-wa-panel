@@ -43,6 +43,32 @@ function ambilRelevan(knowledge, pertanyaan) {
 }
 
 const riwayat = new Map();
+// Ingatan persisten: riwayat per nomor disimpan ke memory.json agar
+// tidak hilang saat bot/HP restart. Ringan: maks 6 pasang pesan per
+// nomor, kedaluwarsa 30 hari, maks 500 nomor.
+const berkasMemori = path.join(__dirname, "memory.json");
+try {
+    const tersimpan = JSON.parse(fs.readFileSync(berkasMemori, "utf8"));
+    const batas = Date.now() - 30 * 86400000;
+    for (const [nomor, data] of Object.entries(tersimpan)) {
+        if (data && data.ts > batas && Array.isArray(data.hist)) riwayat.set(nomor, data.hist.slice(-12));
+    }
+    console.log(`Ingatan persisten dimuat: ${riwayat.size} nomor.`);
+} catch (e) {}
+let simpanMemoriTimer = null;
+function simpanMemori() {
+    clearTimeout(simpanMemoriTimer);
+    simpanMemoriTimer = setTimeout(() => {
+        try {
+            const batas = Date.now() - 30 * 86400000;
+            const keluar = {};
+            for (const [nomor, hist] of [...riwayat.entries()].slice(-500)) {
+                keluar[nomor] = { ts: Date.now(), hist: hist.slice(-12) };
+            }
+            fs.writeFileSync(berkasMemori, JSON.stringify(keluar));
+        } catch (e) {}
+    }, 2000);
+}
 const terakhir = new Map();
 
 async function tanyaAI(from, pertanyaan) {
@@ -79,7 +105,8 @@ async function tanyaAI(from, pertanyaan) {
     if (!jawaban) throw new Error("AI kosong");
 
     hist.push({ role: "user", content: pertanyaan }, { role: "assistant", content: jawaban });
-    riwayat.set(from, hist.slice(-6));
+    riwayat.set(from, hist.slice(-12));
+    simpanMemori();
     return jawaban;
 }
 
