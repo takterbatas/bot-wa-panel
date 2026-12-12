@@ -16,8 +16,18 @@ const Color hijauWa = Color(0xFF128C7E);
 const Color hijauTerang = Color(0xFF0B9B4D);
 const Color hijauGelap = Color(0xFF056B3A);
 const String alamatDefault = 'http://127.0.0.1:3030';
-const String versiAplikasi = '2.0.0';
-const int buildAplikasi = 13;
+const String versiAplikasi = '2.0.1';
+const int buildAplikasi = 14;
+/// Latar kartu lembut yang mengikuti mode terang/gelap. Kartu berwarna
+/// terang hardcode membuat teks bawaan (putih di mode gelap) tidak
+/// terbaca, jadi semua kartu lembut wajib lewat helper ini.
+Color latarLembut(BuildContext context, Color terang, Color gelap) =>
+    Theme.of(context).brightness == Brightness.dark ? gelap : terang;
+
+/// Warna teks sekunder yang terbaca di mode terang dan gelap.
+Color teksSekunder(BuildContext context) =>
+    Theme.of(context).colorScheme.onSurfaceVariant;
+
 const String pesanManagerMati =
     'Bot Manager belum berjalan. Ketuk ikon Pemeriksaan Awal di Beranda '
     'lalu Aktifkan Sekarang, atau buka Termux dan jalankan: '
@@ -794,7 +804,11 @@ class KartuError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: const Color(0xFFFFF3E0),
+      color: latarLembut(
+        context,
+        const Color(0xFFFFF3E0),
+        const Color(0xFF3E2A12),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -1215,7 +1229,11 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF3E0),
+                  color: latarLembut(
+                    context,
+                    const Color(0xFFFFF3E0),
+                    const Color(0xFF3E2A12),
+                  ),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
@@ -1507,7 +1525,7 @@ class _BerandaPageState extends State<BerandaPage> {
                                   ? 'Terhubung ke WhatsApp'
                                   : 'Belum terhubung ke WhatsApp',
                               style: TextStyle(
-                                color: Colors.grey.shade700,
+                                color: teksSekunder(context),
                                 fontSize: 12,
                               ),
                             ),
@@ -1807,8 +1825,16 @@ class _BotPageState extends State<BotPage> {
           ],
           Card(
             color: terhubung
-                ? const Color(0xFFE2F4E6)
-                : const Color(0xFFFFF3E0),
+                ? latarLembut(
+                    context,
+                    const Color(0xFFE2F4E6),
+                    const Color(0xFF123524),
+                  )
+                : latarLembut(
+                    context,
+                    const Color(0xFFFFF3E0),
+                    const Color(0xFF3E2A12),
+                  ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
@@ -1992,7 +2018,7 @@ class _BarisInfo extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         children: [
-          Icon(ikon, size: 22, color: Colors.grey.shade800),
+          Icon(ikon, size: 22, color: teksSekunder(context)),
           const SizedBox(width: 12),
           SizedBox(
             width: 150,
@@ -2098,20 +2124,28 @@ class _PromptPageState extends State<PromptPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE3F0FC),
+                      color: latarLembut(
+                        context,
+                        const Color(0xFFE3F0FC),
+                        const Color(0xFF12283D),
+                      ),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.info, color: Color(0xFF1565C0)),
-                        SizedBox(width: 10),
+                        const Icon(Icons.info, color: Color(0xFF1565C0)),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             'Prompt berisi instruksi untuk AI, tentang peran, '
                             'gaya bahasa dan aturan menjawab.',
                             style: TextStyle(
-                              color: Color(0xFF0D47A1),
+                              color: latarLembut(
+                                context,
+                                const Color(0xFF0D47A1),
+                                const Color(0xFF90CAF9),
+                              ),
                               fontSize: 15,
                             ),
                           ),
@@ -2147,7 +2181,7 @@ class _PromptPageState extends State<PromptPage> {
                     alignment: Alignment.centerRight,
                     child: Text(
                       '${_controller.text.length} / 2000',
-                      style: TextStyle(color: Colors.grey.shade700),
+                      style: TextStyle(color: teksSekunder(context)),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -2350,7 +2384,7 @@ class _KnowledgePageState extends State<KnowledgePage> {
       avatar: Icon(
         ikon,
         size: 19,
-        color: terpilih ? Colors.white : Colors.grey.shade800,
+        color: terpilih ? Colors.white : teksSekunder(context),
       ),
       label: Text(label),
       selected: terpilih,
@@ -2710,14 +2744,30 @@ class _GelembungChat extends StatelessWidget {
                 vertical: 10,
               ),
               decoration: BoxDecoration(
-                color: masuk ? Colors.white : const Color(0xFFD9F5DF),
+                color: masuk
+                    ? latarLembut(
+                        context,
+                        Colors.white,
+                        const Color(0xFF1F2C26),
+                      )
+                    : latarLembut(
+                        context,
+                        const Color(0xFFD9F5DF),
+                        const Color(0xFF0B3D2E),
+                      ),
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(masuk ? 4 : 16),
                   topRight: Radius.circular(masuk ? 16 : 4),
                   bottomLeft: const Radius.circular(16),
                   bottomRight: const Radius.circular(16),
                 ),
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(
+                  color: latarLembut(
+                    context,
+                    Colors.grey.shade300,
+                    Colors.grey.shade700,
+                  ),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2736,7 +2786,7 @@ class _GelembungChat extends StatelessWidget {
                       Text(
                         formatJam(chat.time),
                         style: TextStyle(
-                          color: Colors.grey.shade700,
+                          color: teksSekunder(context),
                           fontSize: 13,
                         ),
                       ),
@@ -2754,7 +2804,7 @@ class _GelembungChat extends StatelessWidget {
                     Text(
                       formatNomor(chat.from),
                       style: TextStyle(
-                        color: Colors.grey.shade600,
+                        color: teksSekunder(context),
                         fontSize: 12,
                       ),
                     ),
@@ -2801,19 +2851,27 @@ class _KartuStatistik extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: const Color(0xFFF0F4F2),
+      color: latarLembut(
+        context,
+        const Color(0xFFF0F4F2),
+        const Color(0xFF1B2420),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(ikon, color: hijauGelap, size: 30),
+            Icon(
+              ikon,
+              color: latarLembut(context, hijauGelap, const Color(0xFF4ADE80)),
+              size: 30,
+            ),
             const SizedBox(width: 12),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   label,
-                  style: TextStyle(color: Colors.grey.shade800),
+                  style: TextStyle(color: teksSekunder(context)),
                 ),
                 Text(
                   nilai,
@@ -3013,7 +3071,11 @@ class _ChatNomorPageState extends State<ChatNomorPage> {
           if (dijeda != null)
             Container(
               width: double.infinity,
-              color: const Color(0xFFFFF8E1),
+              color: latarLembut(
+                context,
+                const Color(0xFFFFF8E1),
+                const Color(0xFF3A2F10),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Text(
                 'AI sedang dijeda untuk nomor ini sampai '
@@ -3236,7 +3298,7 @@ class _BelumTerjawabPageState extends State<BelumTerjawabPage> {
                             '${formatNomor(item.from)}'
                             '${item.ts > 0 ? ' • ${formatTanggalJam(item.ts)}' : ''}',
                             style: TextStyle(
-                              color: Colors.grey.shade700,
+                              color: teksSekunder(context),
                               fontSize: 12,
                             ),
                           ),
@@ -3370,12 +3432,16 @@ class _TesBotPageState extends State<TesBotPage> {
         children: [
           Container(
             width: double.infinity,
-            color: const Color(0xFFE0F7FA),
+            color: latarLembut(
+              context,
+              const Color(0xFFE0F7FA),
+              const Color(0xFF0E2A30),
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: const Text(
               'Simulasi saja, tidak terkirim ke WhatsApp. '
               'Coba pertanyaan seperti pelanggan sebelum bot dipakai live.',
-              style: TextStyle(fontSize: 13, color: Color(0xFF1A1A1A)),
+              style: TextStyle(fontSize: 13),
             ),
           ),
           Expanded(
@@ -3536,7 +3602,7 @@ class _StatistikPageState extends State<StatistikPage> {
               nilai,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
-            Text(label, style: TextStyle(color: Colors.grey.shade700)),
+            Text(label, style: TextStyle(color: teksSekunder(context))),
           ],
         ),
       ),
@@ -3603,7 +3669,7 @@ class _StatistikPageState extends State<StatistikPage> {
                                     1],
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.grey.shade700,
+                              color: teksSekunder(context),
                               fontWeight: i == minggu.length - 1
                                   ? FontWeight.w800
                                   : FontWeight.normal,
@@ -4997,9 +5063,13 @@ class _PaketContohPageState extends State<PaketContohPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          const Card(
-            color: Color(0xFFE2F4E6),
-            child: Padding(
+          Card(
+            color: latarLembut(
+              context,
+              const Color(0xFFE2F4E6),
+              const Color(0xFF123524),
+            ),
+            child: const Padding(
               padding: EdgeInsets.all(14),
               child: Text(
                 'Pilih bidang Anda, prompt, menu, dan knowledge contoh '
@@ -5012,25 +5082,48 @@ class _PaketContohPageState extends State<PaketContohPage> {
           const SizedBox(height: 14),
           for (final paket in _daftarPaket) ...[
             Card(
-              child: ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                leading: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: paket.warna,
-                  child: Icon(paket.ikon, color: Colors.white, size: 26),
-                ),
-                title: Text(
-                  paket.nama,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                subtitle: Text(paket.ringkas),
-                trailing: FilledButton(
-                  onPressed: _proses ? null : () => _pakai(paket),
-                  child: const Text('Pakai'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
+                          radius: 24,
+                          backgroundColor: paket.warna,
+                          child: Icon(
+                            paket.ikon,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                paket.nama,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(paket.ringkas),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    FilledButton(
+                      onPressed: _proses ? null : () => _pakai(paket),
+                      child: const Text('Pakai'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -5278,7 +5371,9 @@ class _PanduanPageState extends State<PanduanPage> {
             ok ? 'Ya' : 'Belum',
             style: TextStyle(
               fontWeight: FontWeight.w700,
-              color: ok ? hijauGelap : Colors.grey.shade700,
+              color: ok
+                  ? latarLembut(context, hijauGelap, const Color(0xFF4ADE80))
+                  : teksSekunder(context),
             ),
           ),
         ],
@@ -5403,7 +5498,11 @@ class _PanduanPageState extends State<PanduanPage> {
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
         children: [
           Card(
-            color: const Color(0xFFE2F4E6),
+            color: latarLembut(
+              context,
+              const Color(0xFFE2F4E6),
+              const Color(0xFF123524),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -5546,14 +5645,18 @@ class _MenuKataKunciPageState extends State<MenuKataKunciPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE3F0FC),
+                      color: latarLembut(
+                        context,
+                        const Color(0xFFE3F0FC),
+                        const Color(0xFF12283D),
+                      ),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.info, color: Color(0xFF1565C0)),
-                        SizedBox(width: 10),
+                        const Icon(Icons.info, color: Color(0xFF1565C0)),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             'Satu baris satu kata kunci, formatnya:\n'
@@ -5567,7 +5670,11 @@ class _MenuKataKunciPageState extends State<MenuKataKunciPage> {
                             'bot menjawab itu tanpa AI. Ketik "menu" '
                             'menampilkan menu.',
                             style: TextStyle(
-                              color: Color(0xFF0D47A1),
+                              color: latarLembut(
+                                context,
+                                const Color(0xFF0D47A1),
+                                const Color(0xFF90CAF9),
+                              ),
                               fontSize: 14.5,
                               height: 1.45,
                             ),
@@ -6029,7 +6136,11 @@ class _KontakTabState extends State<_KontakTab> {
           const SizedBox(height: 14),
         ],
         Card(
-          color: const Color(0xFFE2F4E6),
+          color: latarLembut(
+            context,
+            const Color(0xFFE2F4E6),
+            const Color(0xFF123524),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -7144,7 +7255,11 @@ class _BlastTabState extends State<_BlastTab> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E1),
+                  color: latarLembut(
+                    context,
+                    const Color(0xFFFFF8E1),
+                    const Color(0xFF3A2F10),
+                  ),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
@@ -7159,7 +7274,7 @@ class _BlastTabState extends State<_BlastTab> {
                 k.message,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Colors.grey.shade700),
+                style: TextStyle(color: teksSekunder(context)),
               ),
             ],
             if (k.aktif) ...[
@@ -7386,7 +7501,11 @@ class _BlastTabState extends State<_BlastTab> {
         if (_modeLampiran == 'perContact') ...[
           const SizedBox(height: 10),
           Card(
-            color: const Color(0xFFE3F0FC),
+            color: latarLembut(
+              context,
+              const Color(0xFFE3F0FC),
+              const Color(0xFF12283D),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
@@ -7618,7 +7737,11 @@ class _BlastTabState extends State<_BlastTab> {
         const SizedBox(height: 20),
         judulBagian('Anti-Banned'),
         Card(
-          color: const Color(0xFFFFF8E1),
+          color: latarLembut(
+            context,
+            const Color(0xFFFFF8E1),
+            const Color(0xFF3A2F10),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(

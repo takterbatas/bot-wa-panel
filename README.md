@@ -14,6 +14,14 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
+## Baru di v2.0.1
+
+- Perbaikan tampilan mode gelap: kartu berwarna terang kini mengikuti
+  tema (teks terbaca di mode terang dan gelap) di Paket Contoh, Bot,
+  Log, Statistik, Panduan, Kontak, Blast, dan Pengaturan.
+- Kartu Paket Contoh diperbaiki: judul dan deskripsi tidak lagi tampil
+  vertikal satu huruf per baris; tombol Pakai di bawah kartu.
+
 ## Baru di v2.0.0
 
 - **Paket contoh** — paket bot contoh siap pakai untuk mulai cepat:
