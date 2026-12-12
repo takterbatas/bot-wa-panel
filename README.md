@@ -20,7 +20,12 @@ v1.9.1: tombol Aktifkan Sekarang kini meminta izin runtime
 `com.termux.permission.RUN_COMMAND` sebelum mengirim intent ke Termux
 (izin berbahaya tidak diberikan Android hanya lewat manifest). Bila
 izin ditolak, modal Pemeriksaan Awal menampilkan tombol Buka
-Pengaturan Aplikasi untuk memberi izin manual.
+Pengaturan Aplikasi untuk memberi izin manual. Intent RUN_COMMAND kini
+dikirim dari kode native sebagai intent eksplisit ke service
+`com.termux.app.RunCommandService` (`startService`), lengkap elemen
+`<queries>` untuk package visibility Android 11+. Bila aktivasi gagal
+(mis. Termux pernah di-force-stop), modal menjelaskan membuka Termux
+sekali manual dan menyediakan tombol Buka Termux.
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 

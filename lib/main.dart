@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:android_intent_plus/android_intent.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -904,12 +903,28 @@ Future<void> bukaPengaturanAplikasi() async {
   }
 }
 
+/// Buka aplikasi Termux (launcher-nya) tanpa mengetik apa pun. Dipakai
+/// bila Termux pernah di-force-stop: Android memblokir intent ke aplikasi
+/// yang force-stop sampai pengguna membukanya sekali secara manual.
+Future<void> bukaTermux() async {
+  try {
+    await _saluranTermux.invokeMethod<bool>('bukaTermux');
+  } catch (e) {
+    // Abaikan: pesan di modal sudah menjelaskan langkah manualnya.
+  }
+}
+
 /// Menyalakan Bot Manager + bot di Termux lewat intent RUN_COMMAND resmi
-/// Termux, tanpa pengguna mengetik apa pun. Syarat sekali saja di Termux:
-/// allow-external-apps=true di ~/.termux/termux.properties (ada di Panduan
-/// Instalasi). Mengembalikan false bila izin runtime RUN_COMMAND ditolak
-/// pengguna; melempar error bila intent gagal dikirim (mis. Termux belum
-/// terinstall).
+/// Termux, tanpa pengguna mengetik apa pun. Intent dikirim dari kode
+/// native (MainActivity) sebagai intent EKSPLISIT ke komponen service
+/// com.termux.app.RunCommandService dengan startService, karena
+/// RUN_COMMAND adalah service, bukan activity: mengirimnya sebagai
+/// intent activity (action + package saja) tidak akan pernah sampai.
+/// Syarat sekali saja di Termux: allow-external-apps=true di
+/// ~/.termux/termux.properties (ada di Panduan Instalasi).
+/// Mengembalikan false bila izin runtime RUN_COMMAND ditolak pengguna;
+/// melempar error bila intent gagal dikirim (mis. Termux belum
+/// terinstall atau sedang force-stop).
 Future<bool> aktifkanLewatTermux() async {
   final diizinkan = await mintaIzinRunCommand();
   if (!diizinkan) return false;
@@ -918,22 +933,13 @@ Future<bool> aktifkanLewatTermux() async {
       '(curl -s -m 3 http://127.0.0.1:3030/status >/dev/null || '
       '(nohup node manager.js > manager.log 2>&1 & sleep 3)); '
       'curl -s -X POST http://127.0.0.1:3030/start';
-  final intent = AndroidIntent(
-    action: 'com.termux.RUN_COMMAND',
-    package: 'com.termux',
-    arguments: const <String, dynamic>{
-      'com.termux.RUN_COMMAND_PATH':
-          '/data/data/com.termux/files/usr/bin/bash',
-      'com.termux.RUN_COMMAND_WORKDIR': '/data/data/com.termux/files/home',
-      'com.termux.RUN_COMMAND_BACKGROUND': true,
-    },
-    // Termux membaca extra ini dengan getStringArrayExtra, jadi harus
-    // dikirim sebagai array extra, bukan array list biasa.
-    arrayArguments: const <String, List<String>>{
-      'com.termux.RUN_COMMAND_ARGUMENTS': ['-c', perintah],
-    },
+  final terkirim = await _saluranTermux.invokeMethod<bool>(
+    'jalankanPerintahTermux',
+    <String, dynamic>{'perintah': perintah},
   );
-  await intent.launch();
+  if (terkirim != true) {
+    throw StateError('Intent RUN_COMMAND gagal dikirim ke Termux');
+  }
   return true;
 }
 
@@ -972,6 +978,7 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
   bool _mengaktifkan = false;
   String? _pesanGagal;
   bool _izinTermuxDitolak = false;
+  bool _aktivasiGagal = false;
   Timer? _timerPolling;
   int _percobaanPolling = 0;
 
@@ -999,6 +1006,7 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
         _mengaktifkan = false;
         _pesanGagal = null;
         _izinTermuxDitolak = false;
+        _aktivasiGagal = false;
         _timerPolling?.cancel();
       }
     });
@@ -1009,6 +1017,7 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
       _mengaktifkan = true;
       _pesanGagal = null;
       _izinTermuxDitolak = false;
+      _aktivasiGagal = false;
       _percobaanPolling = 0;
     });
     try {
@@ -1031,10 +1040,13 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
       if (!mounted) return;
       setState(() {
         _mengaktifkan = false;
+        _aktivasiGagal = true;
         _pesanGagal =
             'Tidak bisa memerintahkan Termux. Kemungkinan Termux belum '
-            'terinstall atau izin aplikasi luar belum diaktifkan. '
-            'Ikuti Panduan Instalasi, terutama langkah izin sekali saja.';
+            'terinstall, izin aplikasi luar belum diaktifkan, atau '
+            'Termux pernah dihentikan paksa (force-stop). Buka aplikasi '
+            'Termux sekali (tidak perlu mengetik apa pun), lalu kembali '
+            'dan ketuk Aktifkan Sekarang lagi.';
       });
       return;
     }
@@ -1052,10 +1064,15 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
         _timerPolling?.cancel();
         setState(() {
           _mengaktifkan = false;
+          _aktivasiGagal = true;
           _pesanGagal =
-              'Bot Manager belum juga terhubung. Kemungkinan izin aplikasi '
-              'luar Termux belum diaktifkan (langkah sekali saja di '
-              'Panduan Instalasi) atau mesin bot belum terpasang.';
+              'Bot Manager belum juga terhubung. Bila Termux pernah '
+              'dihentikan paksa (force-stop), Android memblokir perintah '
+              'dari aplikasi ini sampai Termux dibuka manual. Buka '
+              'aplikasi Termux sekali (tidak perlu mengetik apa pun), '
+              'lalu kembali dan ketuk Aktifkan Sekarang lagi. Bila masih '
+              'gagal, periksa izin aplikasi luar Termux (langkah sekali '
+              'saja di Panduan Instalasi).';
         });
       }
     });
@@ -1212,6 +1229,12 @@ class _PemeriksaanAwalSheetState extends State<PemeriksaanAwalSheet> {
                       spacing: 10,
                       runSpacing: 10,
                       children: [
+                        if (_aktivasiGagal)
+                          FilledButton.icon(
+                            onPressed: bukaTermux,
+                            icon: const Icon(Icons.terminal),
+                            label: const Text('Buka Termux'),
+                          ),
                         if (_izinTermuxDitolak)
                           FilledButton.icon(
                             onPressed: bukaPengaturanAplikasi,
