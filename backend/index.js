@@ -2,7 +2,10 @@
 // Yang membedakan bot ini untuk apa adalah prompt.txt (instruksi)
 // dan knowledge.txt (base knowledge / sumber pengetahuan).
 // Kedua file itu bebas diubah lewat aplikasi Bot WA Panel.
-const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require("@whiskeysockets/baileys");
+//
+// v2.0.0: pesan gambar (vision), pesan suara (transkripsi), dan grup
+// (hanya menjawab bila di-mention atau diawali kata kunci menu).
+const { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } = require("@whiskeysockets/baileys");
 const qrcode = require("qrcode-terminal");
 const fs = require("fs");
 const path = require("path");
@@ -18,6 +21,14 @@ function bacaEnv() {
     return env;
 }
 
+// Pengaturan dari file .env (diisi aplikasi) menang atas process.env.
+function ambilPengaturan(nama, cadangan) {
+    const env = bacaEnv();
+    if (env[nama] !== undefined && env[nama] !== "") return env[nama];
+    if (process.env[nama] !== undefined && process.env[nama] !== "") return process.env[nama];
+    return cadangan;
+}
+
 function bacaFile(nama, cadangan) {
     try { return fs.readFileSync(path.join(__dirname, nama), "utf8").trim(); }
     catch (e) { return cadangan; }
@@ -27,6 +38,13 @@ function catatChat(from, direction, text) {
     try {
         fs.appendFileSync(path.join(__dirname, "chats.jsonl"),
             JSON.stringify({ time: Date.now(), from: from.split("@")[0], direction, text }) + "\n");
+    } catch (e) {}
+}
+
+function catatTakTerjawab(nomorPengirim, text) {
+    try {
+        fs.appendFileSync(path.join(__dirname, "unanswered.jsonl"),
+            JSON.stringify({ ts: Date.now(), from: nomorPengirim, text }) + "\n");
     } catch (e) {}
 }
 
@@ -46,6 +64,8 @@ const riwayat = new Map();
 // Ingatan persisten: riwayat per nomor disimpan ke memory.json agar
 // tidak hilang saat bot/HP restart. Ringan: maks 6 pasang pesan per
 // nomor, kedaluwarsa 30 hari, maks 500 nomor.
+// Di grup kuncinya gabungan "jidGrup:nomorPengirim" agar riwayat
+// tiap orang di grup yang sama tidak tercampur.
 const berkasMemori = path.join(__dirname, "memory.json");
 try {
     const tersimpan = JSON.parse(fs.readFileSync(berkasMemori, "utf8"));
@@ -71,29 +91,43 @@ function simpanMemori() {
 }
 const terakhir = new Map();
 
-async function tanyaAI(from, pertanyaan) {
+function alamatDasarAI(env) {
+    return (env.AI_BASE_URL || "https://ai-gateway.vercel.sh/v1")
+        .replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+}
+
+// kunciRiwayat: nomor/jid untuk chat pribadi, "jidGrup:nomor" untuk grup.
+// gambarDataUri: opsional, "data:image/jpeg;base64,..." untuk pesan gambar.
+// Riwayat yang disimpan hanya teksnya (gambar diganti penanda) agar
+// memory.json tidak membengkak.
+async function tanyaAI(kunciRiwayat, pertanyaan, gambarDataUri) {
     const env = bacaEnv();
     const apiKey = env.AI_API_KEY || env.AI_GATEWAY_API_KEY || "";
     if (!apiKey) return null;
     const model = env.AI_MODEL || "google/gemini-2.5-flash-lite";
 
     const now = Date.now();
-    if (now - (terakhir.get(from) || 0) < 3000) return null;
-    terakhir.set(from, now);
+    if (now - (terakhir.get(kunciRiwayat) || 0) < 3000) return null;
+    terakhir.set(kunciRiwayat, now);
 
     const prompt = bacaFile("prompt.txt", "Anda adalah admin layanan informasi yang ramah dan sopan. Jawab singkat, jelas, dalam Bahasa Indonesia.");
     let knowledge = bacaFile("knowledge.txt", "");
     if ((env.RAG_MODE || "").toLowerCase() === "true") knowledge = ambilRelevan(knowledge, pertanyaan);
 
-    const hist = riwayat.get(from) || [];
+    const hist = riwayat.get(kunciRiwayat) || [];
+    const isiPengguna = gambarDataUri
+        ? [
+            { type: "text", text: pertanyaan },
+            { type: "image_url", image_url: { url: gambarDataUri } },
+        ]
+        : pertanyaan;
     const messages = [
         { role: "system", content: `${prompt}\n\nBASE KNOWLEDGE (sumber pengetahuan, jawab hanya dari sini; bila tidak ada, katakan jujur belum ada informasinya dan arahkan ke kontak yang tercantum):\n${knowledge}` },
         ...hist,
-        { role: "user", content: pertanyaan },
+        { role: "user", content: isiPengguna },
     ];
 
-    const base = (env.AI_BASE_URL || "https://ai-gateway.vercel.sh/v1").replace(/\/+$/, "");
-    const endpoint = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+    const endpoint = alamatDasarAI(env) + "/chat/completions";
     const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
@@ -104,10 +138,83 @@ async function tanyaAI(from, pertanyaan) {
     const jawaban = data.choices?.[0]?.message?.content?.trim();
     if (!jawaban) throw new Error("AI kosong");
 
-    hist.push({ role: "user", content: pertanyaan }, { role: "assistant", content: jawaban });
-    riwayat.set(from, hist.slice(-12));
+    const teksRiwayat = gambarDataUri ? `[Gambar] ${pertanyaan}` : pertanyaan;
+    hist.push({ role: "user", content: teksRiwayat }, { role: "assistant", content: jawaban });
+    riwayat.set(kunciRiwayat, hist.slice(-12));
     simpanMemori();
     return jawaban;
+}
+
+// Transkripsi pesan suara lewat endpoint OpenAI-compatible
+// POST {base}/audio/transcriptions (multipart). Tidak semua provider
+// mendukungnya (mis. Gemini/Vercel gateway bisa gagal) — kegagalan
+// ditangani pemanggil dengan balasan sopan, bot tidak diam.
+async function transkripsiSuara(buffer, mimetype) {
+    const env = bacaEnv();
+    const apiKey = env.AI_API_KEY || env.AI_GATEWAY_API_KEY || "";
+    if (!apiKey) throw new Error("kunci API belum diisi");
+    const model = env.TRANSCRIBE_MODEL || process.env.TRANSCRIBE_MODEL || "whisper-1";
+    const ext = /mp4|m4a/.test(mimetype || "") ? "m4a"
+        : /mpeg|mp3/.test(mimetype || "") ? "mp3"
+        : /wav/.test(mimetype || "") ? "wav" : "ogg";
+    const form = new FormData();
+    form.append("file", new Blob([buffer], { type: mimetype || "audio/ogg" }), "suara." + ext);
+    form.append("model", model);
+    const res = await fetch(alamatDasarAI(env) + "/audio/transcriptions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: form,
+    });
+    if (!res.ok) throw new Error("transkripsi HTTP " + res.status);
+    const data = await res.json();
+    const teks = String(data.text || "").trim();
+    if (!teks) throw new Error("transkripsi kosong");
+    return teks;
+}
+
+function petaMenu() {
+    const peta = {};
+    for (const baris of bacaFile("menu.txt", "").split("\n")) {
+        const i = baris.indexOf("=");
+        if (i > 0) peta[baris.slice(0, i).trim().toLowerCase()] = baris.slice(i + 1).trim().replace(/\\n/g, "\n");
+    }
+    return peta;
+}
+
+// Di grup pesan boleh diawali kata kunci menu (mis. "menu tolong"),
+// di chat pribadi tetap harus sama persis seperti sebelumnya.
+function jawabanMenu(text, longgar) {
+    const peta = petaMenu();
+    const kunci = text.trim().toLowerCase();
+    if (peta[kunci]) return peta[kunci];
+    if (longgar) {
+        for (const k of Object.keys(peta).sort((a, b) => b.length - a.length)) {
+            if (kunci.startsWith(k) && /[\s.,!?:;]/.test(kunci.charAt(k.length))) return peta[k];
+        }
+    }
+    return null;
+}
+
+function diawaliKataMenu(text) {
+    return jawabanMenu(text, true) !== null;
+}
+
+// Buka bungkus pesan ephemeral / sekali-lihat agar isinya terbaca.
+function bukaPesan(pesan) {
+    let isi = pesan;
+    for (let i = 0; i < 3 && isi; i++) {
+        const bungkus = isi.ephemeralMessage?.message
+            || isi.viewOnceMessage?.message
+            || isi.viewOnceMessageV2?.message
+            || isi.documentWithCaptionMessage?.message;
+        if (!bungkus) break;
+        isi = bungkus;
+    }
+    return isi || {};
+}
+
+function nomorDariJid(jid) {
+    return String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
 }
 
 let sockGlobal = null;
@@ -181,81 +288,194 @@ async function startBot() {
     });
 
     sock.ev.on("messages.upsert", async ({ messages }) => {
-        const m = messages[0];
-        if (!m.message || m.key.fromMe) return;
-        const from = m.key.remoteJid;
-        if (from.endsWith("@g.us")) return; // grup diabaikan
-        const text = (m.message?.conversation || m.message?.extendedTextMessage?.text || "").trim();
-        if (!text) return;
-        console.log(`Pesan masuk dari ${from.split("@")[0]}: ${text.slice(0, 80)}`);
-        catatChat(from, "in", text);
-
-        // Menu angka & kata kunci: jawaban pasti tanpa AI
-        const menuTeks = bacaFile("menu.txt", "");
-        const petaMenu = {};
-        for (const baris of menuTeks.split("\n")) {
-            const i = baris.indexOf("=");
-            if (i > 0) petaMenu[baris.slice(0, i).trim().toLowerCase()] = baris.slice(i + 1).trim().replace(/\\n/g, "\n");
-        }
-        const kunci = text.trim().toLowerCase();
-        if (petaMenu[kunci]) {
-            await sock.sendMessage(from, { text: petaMenu[kunci] });
-            catatChat(from, "out", petaMenu[kunci]);
-            console.log(`Balasan menu terkirim ke ${from.split("@")[0]}`);
-            return;
-        }
-        // Jam layanan: di luar jam, balas template sekali per nomor per hari
-        if ((process.env.SERVICE_HOURS_ENABLED || "").toLowerCase() === "true") {
-            const kini = new Date();
-            const menit = kini.getHours() * 60 + kini.getMinutes();
-            const keMenit = (t) => { const [j, m] = String(t || "0:0").split(":").map(Number); return j * 60 + (m || 0); };
-            const mulai = keMenit(process.env.SERVICE_START || "07:00");
-            const selesai = keMenit(process.env.SERVICE_END || "21:00");
-            const diLuar = mulai <= selesai ? (menit < mulai || menit >= selesai) : (menit < mulai && menit >= selesai);
-            if (diLuar) {
-                const berkas = path.join(__dirname, "service_replied.json");
-                let sudah = {};
-                try { sudah = JSON.parse(fs.readFileSync(berkas, "utf8")); } catch (e) {}
-                const kunciHari = from.split("@")[0] + ":" + kini.toDateString();
-                if (!sudah[kunciHari]) {
-                    sudah[kunciHari] = true;
-                    try { fs.writeFileSync(berkas, JSON.stringify(sudah)); } catch (e) {}
-                    const pesan = (process.env.SERVICE_MESSAGE || "Terima kasih, saat ini di luar jam layanan.").replace(/\\n/g, "\n");
-                    await sock.sendMessage(from, { text: pesan });
-                    catatChat(from, "out", pesan);
-                }
-                return;
-            }
-        }
-        let jedaAI = false;
         try {
-            const jeda = JSON.parse(fs.readFileSync(path.join(__dirname, "ai_paused.json"), "utf8"));
-            jedaAI = (jeda[from.split("@")[0]] || 0) > Date.now();
-        } catch (e) {}
-        if (jedaAI) {
-            console.log(`AI dijeda untuk ${from.split("@")[0]}, pesan diteruskan ke admin manual.`);
+            await tanganiPesan(sock, messages[0]);
+        } catch (e) {
+            console.log("Gagal menangani pesan:", e && e.message ? e.message : e);
+        }
+    });
+}
+
+async function tanganiPesan(sock, m) {
+    if (!m || !m.message || m.key.fromMe) return;
+    const from = m.key.remoteJid;
+    if (!from || from === "status@broadcast") return;
+    const diGrup = from.endsWith("@g.us");
+    const pengirimJid = diGrup ? (m.key.participant || "") : from;
+    const nomorPengirim = nomorDariJid(pengirimJid);
+    if (!nomorPengirim) return;
+
+    const isi = bukaPesan(m.message);
+    const gambar = isi.imageMessage || null;
+    const suara = isi.audioMessage || null;
+    let text = (isi.conversation || isi.extendedTextMessage?.text || gambar?.caption || "").trim();
+    const konteks = isi.extendedTextMessage?.contextInfo
+        || gambar?.contextInfo || suara?.contextInfo || {};
+    const disebut = Array.isArray(konteks.mentionedJid) ? konteks.mentionedJid : [];
+
+    // Nomor bot dari sesi WA dan/atau WA_NUMBER di .env.
+    const nomorBot = new Set();
+    for (const calon of [sock.user?.id, sock.user?.lid, bacaEnv().WA_NUMBER]) {
+        const n = nomorDariJid(calon);
+        if (n) nomorBot.add(n);
+    }
+    const botDiMention = disebut.some(jid => nomorBot.has(nomorDariJid(jid)));
+
+    // Di grup: hanya menjawab bila bot di-mention atau pesan diawali
+    // kata kunci menu. Selain itu diam total (tidak dicatat, tidak
+    // diunduh medianya) agar bot tidak berisik di grup.
+    if (diGrup && !botDiMention && !diawaliKataMenu(text)) return;
+
+    // Buang token mention "@62812..." dari teks sebelum diproses.
+    if (botDiMention) {
+        for (const n of nomorBot) text = text.replace(new RegExp("@" + n + "\\b", "g"), " ");
+        text = text.replace(/\s+/g, " ").trim();
+    }
+
+    const kunciRiwayat = diGrup ? `${from}:${nomorPengirim}` : from;
+
+    async function balas(teks, sebutPengirim) {
+        const isiBalasan = diGrup && sebutPengirim ? `@${nomorPengirim} ${teks}` : teks;
+        const opsi = diGrup && sebutPengirim ? { mentions: [pengirimJid] } : {};
+        await sock.sendMessage(from, { text: isiBalasan, ...opsi });
+        catatChat(pengirimJid, "out", teks);
+    }
+
+    const labelMasuk = gambar ? `[Gambar] ${text}`.trim()
+        : suara ? "[Pesan suara]" : text;
+    console.log(`Pesan masuk dari ${nomorPengirim}${diGrup ? " (grup)" : ""}: ${labelMasuk.slice(0, 80)}`);
+    catatChat(pengirimJid, "in", labelMasuk);
+
+    // Menu angka & kata kunci: jawaban pasti tanpa AI.
+    // (Pesan suara dicek menunya setelah ditranskripsi di bawah.)
+    if (!suara) {
+        const menu = jawabanMenu(text, diGrup);
+        if (menu) {
+            await balas(menu, false);
+            console.log(`Balasan menu terkirim ke ${nomorPengirim}`);
             return;
         }
+    }
+
+    // Jam layanan: di luar jam, balas template sekali per nomor per hari.
+    if ((ambilPengaturan("SERVICE_HOURS_ENABLED", "")).toLowerCase() === "true") {
+        const kini = new Date();
+        const menit = kini.getHours() * 60 + kini.getMinutes();
+        const keMenit = (t) => { const [j, mm] = String(t || "0:0").split(":").map(Number); return j * 60 + (mm || 0); };
+        const mulai = keMenit(ambilPengaturan("SERVICE_START", "07:00"));
+        const selesai = keMenit(ambilPengaturan("SERVICE_END", "21:00"));
+        const diLuar = mulai <= selesai ? (menit < mulai || menit >= selesai) : (menit < mulai && menit >= selesai);
+        if (diLuar) {
+            const berkas = path.join(__dirname, "service_replied.json");
+            let sudah = {};
+            try { sudah = JSON.parse(fs.readFileSync(berkas, "utf8")); } catch (e) {}
+            const kunciHari = nomorPengirim + ":" + kini.toDateString();
+            if (!sudah[kunciHari]) {
+                sudah[kunciHari] = true;
+                try { fs.writeFileSync(berkas, JSON.stringify(sudah)); } catch (e) {}
+                const pesan = (ambilPengaturan("SERVICE_MESSAGE",
+                    "Terima kasih, saat ini di luar jam layanan.")).replace(/\\n/g, "\n");
+                await balas(pesan, diGrup);
+            }
+            return;
+        }
+    }
+
+    // AI dijeda (mis. setelah blast / dibalas manual): seperti pesan
+    // teks, bot diam dan admin yang menangani.
+    let jedaAI = false;
+    try {
+        const jeda = JSON.parse(fs.readFileSync(path.join(__dirname, "ai_paused.json"), "utf8"));
+        jedaAI = (jeda[nomorPengirim] || 0) > Date.now();
+    } catch (e) {}
+    if (jedaAI) {
+        console.log(`AI dijeda untuk ${nomorPengirim}, pesan diteruskan ke admin manual.`);
+        return;
+    }
+
+    // Pesan suara: unduh lalu transkripsi; teks hasilnya diproses
+    // seperti pesan biasa. Gagal -> tetap membalas, minta ditulis.
+    if (suara) {
+        let hasilSuara = null;
+        try {
+            await sock.sendPresenceUpdate("composing", from);
+            const buffer = await downloadMediaMessage(m, "buffer", {});
+            hasilSuara = await transkripsiSuara(buffer, suara.mimetype);
+        } catch (e) {
+            console.log("Transkripsi suara gagal:", e && e.message ? e.message : e);
+        } finally {
+            try { await sock.sendPresenceUpdate("paused", from); } catch (e) {}
+        }
+        if (!hasilSuara) {
+            catatTakTerjawab(nomorPengirim, "[Pesan suara]");
+            await balas("Assalamualaikum warahmatullahi wabarakatuh. Mohon maaf, pesan suara Anda belum bisa kami dengar secara otomatis. Silakan tuliskan pertanyaannya, akan kami bantu jawab.", diGrup);
+            return;
+        }
+        text = hasilSuara;
+        catatChat(pengirimJid, "in", `[Suara] ${text}`);
+        const menuSuara = jawabanMenu(text, diGrup);
+        if (menuSuara) {
+            await balas(menuSuara, false);
+            return;
+        }
+    }
+
+    // Pesan gambar: unduh, kirim ke AI sebagai image_url base64
+    // beserta caption/pertanyaannya. Gagal atau model tidak mendukung
+    // gambar -> tetap membalas sopan dan dicatat belum terjawab.
+    if (gambar) {
+        const pertanyaan = text || "Tolong jelaskan isi gambar ini dan jawab sesuai informasi yang tersedia.";
         let reply = null;
         try {
             await sock.sendPresenceUpdate("composing", from);
-            reply = await tanyaAI(from, text);
-            await sock.sendPresenceUpdate("paused", from);
+            const buffer = await downloadMediaMessage(m, "buffer", {});
+            if (!buffer || buffer.length > 8 * 1024 * 1024) throw new Error("gambar terlalu besar");
+            const mime = gambar.mimetype || "image/jpeg";
+            const dataUri = `data:${mime};base64,${buffer.toString("base64")}`;
+            reply = await tanyaAI(kunciRiwayat, pertanyaan, dataUri);
         } catch (e) {
-            console.log("AI error:", e.message);
-        }
-        const takTerjawab = !reply || /tidak (tahu|memiliki|ada) (informasi|data)|belum (tahu|ada informasi)|maaf.*tidak/i.test(reply);
-        if (takTerjawab) {
-            try { fs.appendFileSync(path.join(__dirname, "unanswered.jsonl"),
-                JSON.stringify({ ts: Date.now(), from: from.split("@")[0], text }) + "\n"); } catch (e) {}
+            console.log("AI gambar error:", e && e.message ? e.message : e);
+        } finally {
+            try { await sock.sendPresenceUpdate("paused", from); } catch (e) {}
         }
         if (!reply) {
-            reply = "Assalamualaikum warahmatullahi wabarakatuh. Silakan sampaikan pertanyaan Anda, akan kami bantu jawab.";
+            catatTakTerjawab(nomorPengirim, `[Gambar] ${text}`.trim());
+            await balas("Assalamualaikum warahmatullahi wabarakatuh. Terima kasih, gambar Anda sudah kami terima dan akan kami teruskan kepada admin untuk ditindaklanjuti.", diGrup);
+            return;
         }
-        await sock.sendMessage(from, { text: reply });
-        console.log(`Balasan terkirim ke ${from.split("@")[0]}`);
-        catatChat(from, "out", reply);
-    });
+        if (/tidak (tahu|memiliki|ada) (informasi|data)|belum (tahu|ada informasi)|maaf.*tidak/i.test(reply)) {
+            catatTakTerjawab(nomorPengirim, `[Gambar] ${text}`.trim());
+        }
+        await balas(reply, diGrup);
+        console.log(`Balasan gambar terkirim ke ${nomorPengirim}`);
+        return;
+    }
+
+    if (!text) {
+        // Bot hanya di-mention tanpa pertanyaan: undang bertanya.
+        // Jenis pesan lain (stiker, lokasi, dokumen, dsb.) tetap
+        // diabaikan seperti sebelumnya.
+        if (botDiMention) {
+            await balas("Assalamualaikum warahmatullahi wabarakatuh. Silakan sampaikan pertanyaan Anda, akan kami bantu jawab.", diGrup);
+        }
+        return;
+    }
+
+    let reply = null;
+    try {
+        await sock.sendPresenceUpdate("composing", from);
+        reply = await tanyaAI(kunciRiwayat, text);
+        await sock.sendPresenceUpdate("paused", from);
+    } catch (e) {
+        console.log("AI error:", e.message);
+    }
+    const takTerjawab = !reply || /tidak (tahu|memiliki|ada) (informasi|data)|belum (tahu|ada informasi)|maaf.*tidak/i.test(reply);
+    if (takTerjawab) catatTakTerjawab(nomorPengirim, text);
+    if (!reply) {
+        reply = "Assalamualaikum warahmatullahi wabarakatuh. Silakan sampaikan pertanyaan Anda, akan kami bantu jawab.";
+    }
+    await balas(reply, diGrup);
+    console.log(`Balasan terkirim ke ${nomorPengirim}`);
 }
 
 startBot();

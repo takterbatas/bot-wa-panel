@@ -14,18 +14,42 @@ Yang fleksibel dan bisa diubah sendiri dari aplikasi:
   dipakai AI menjawab), editor teks bebas satu halaman penuh. Ganti isinya
   untuk mengubah bot jadi apa pun: yayasan, UMKM, sekolah, dan sebagainya.
 
-## Halaman (v1.9.1)
+## Baru di v2.0.0
 
-v1.9.1: tombol Aktifkan Sekarang kini meminta izin runtime
+- **Paket contoh** — paket bot contoh siap pakai untuk mulai cepat:
+  prompt, knowledge base, dan menu contoh tinggal dipilih lalu
+  disesuaikan, tidak perlu menulis dari nol.
+- **Update dalam aplikasi** — aplikasi memeriksa versi terbaru,
+  mengunduh APK-nya di dalam aplikasi, lalu membuka installer sistem;
+  pengguna tinggal mengetuk Install sekali. Pertama kali Android
+  meminta izin "install aplikasi tidak dikenal" untuk aplikasi ini.
+  APK unduhan berasal dari asset GitHub Release berpola
+  `BotWA-v<versi>.apk` (lihat bagian Build APK).
+- **Gambar & suara** — dukungan media gambar dan suara pada bot.
+- **Grup & mention** — bot bisa dipakai di grup WhatsApp dan
+  merespons saat disebut (mention).
+- **Anti-banned lengkap** — perlindungan blast diperluas: jeda acak,
+  indikator mengetik (typing presence), variasi pesan (spintax),
+  batas harian bertahap, jam aktif wajar, antrean bisa dijeda, dan
+  berhenti saat ada sinyal blokir/laporan. Tetap tanpa jaminan
+  anti-banned karena memakai jalur WhatsApp tidak resmi (Baileys);
+  gunakan nomor khusus, bukan nomor utama, dan hanya kirim ke
+  kontak yang setuju (opt-in).
+- **Label kontak** — kontak bisa diberi label untuk pengelompokan
+  penerima blast/jadwal yang lebih rapi.
+
+Sejak v1.9.1 tombol Aktifkan Sekarang meminta izin runtime
 `com.termux.permission.RUN_COMMAND` sebelum mengirim intent ke Termux
 (izin berbahaya tidak diberikan Android hanya lewat manifest). Bila
 izin ditolak, modal Pemeriksaan Awal menampilkan tombol Buka
-Pengaturan Aplikasi untuk memberi izin manual. Intent RUN_COMMAND kini
+Pengaturan Aplikasi untuk memberi izin manual. Intent RUN_COMMAND
 dikirim dari kode native sebagai intent eksplisit ke service
 `com.termux.app.RunCommandService` (`startService`), lengkap elemen
 `<queries>` untuk package visibility Android 11+. Bila aktivasi gagal
 (mis. Termux pernah di-force-stop), modal menjelaskan membuka Termux
 sekali manual dan menyediakan tombol Buka Termux.
+
+## Halaman (v2.0.0)
 
 Bottom navigation: **Beranda, Log, Pengaturan**.
 
@@ -62,7 +86,7 @@ Bottom navigation: **Beranda, Log, Pengaturan**.
   Sekali/Harian/Mingguan ke semua kontak opt-in), dan tab Kontak
   (impor dari kontak HP dengan pencarian dan pilihan banyak, tambah manual,
   impor tempel banyak nomor, kolom grup kontak dengan filter grup,
-  toggle opt-in, hapus).
+  label kontak, toggle opt-in, hapus).
 - **Bot** — status koneksi, tombol Hubungkan WhatsApp yang menampilkan
   kode pairing besar (tanpa QR), Hentikan/Jalankan/Restart, informasi
   koneksi (nomor, durasi aktif, total pesan).
@@ -91,9 +115,12 @@ Bottom navigation: **Beranda, Log, Pengaturan**.
 - **Kunci PIN Aplikasi** (di Pengaturan) — PIN 4-6 digit tersimpan lokal
   sebagai hash sederhana; bila aktif, layar PIN pad tampil sebelum
   Beranda setiap aplikasi dibuka. Ubah/hapus PIN wajib verifikasi PIN lama.
-- **Tentang / Cek Versi Baru** (di Pengaturan) — menampilkan versi
-  terpasang dan membandingkannya dengan `version` di `pubspec.yaml`
-  repo GitHub; bila ada yang lebih baru, tombol membuka halaman Actions.
+- **Tentang / Update Aplikasi** (di Pengaturan) — menampilkan versi
+  terpasang dan memeriksa versi terbaru di GitHub Release. Bila ada
+  yang lebih baru, APK `BotWA-v<versi>.apk` diunduh di dalam aplikasi
+  (dengan progres unduhan) lalu installer sistem dibuka; pengguna
+  mengetuk Install sekali, tanpa tautan keluar. Pertama kali perlu
+  izin "install aplikasi tidak dikenal" untuk aplikasi ini.
 - **Pengaturan** — provider AI fleksibel (Gemini gratis, Vercel, OpenAI,
   OpenRouter, DeepSeek, custom), API key, model bebas, nomor bot, alamat
   server (tersimpan lokal, default `http://127.0.0.1:3030`), Mode RAG,
@@ -136,13 +163,42 @@ dinyalakan lagi bila HP restart atau Bot Manager berhenti.
 
 APK dibangun otomatis oleh GitHub Actions
 (`.github/workflows/build-apk.yml`): setiap push ke branch `main`
-menghasilkan artifact **bot-wa-panel-apk** berisi `app-release.apk`.
+menghasilkan dua artifact:
 
-Catatan signing: versi ini memakai **debug signing** bawaan
-template Flutter agar APK bisa langsung diinstall. Konsekuensinya,
-bila nanti signing diganti ke keystore tetap, APK versi baru mungkin
-harus di-uninstall dulu sekali sebelum bisa menimpa versi ini.
+- **bot-wa-panel-apk** — berisi `app-release.apk`.
+- **bot-wa-panel-apk-rilis** — berisi salinan APK yang sama dengan
+  nama berversi `BotWA-v<versi>.apk` (versi diambil workflow dari
+  `pubspec.yaml`, mis. `BotWA-v2.0.0.apk`), siap dijadikan asset
+  GitHub Release.
+
+> **Penting — workflow harus ditempel ulang:** setiap kali
+> `.github/workflows/build-apk.yml` berubah (termasuk v2.0.0 ini,
+> yang menambah izin `REQUEST_INSTALL_PACKAGES`, FileProvider, dan
+> handler native `pasangApk`/`folderUnduhan` untuk update dalam
+> aplikasi), isi file workflow di repo GitHub harus diganti manual
+> dengan versi terbaru (tempel ulang seluruh isinya), karena
+> perubahan workflow tidak ikut ter-push otomatis. Tanpa langkah
+> itu, build masih memakai workflow lama dan fitur update dalam
+> aplikasi tidak akan bekerja.
+
+### Membuat Release asset untuk update dalam aplikasi
+
+Workflow **tidak** membuat GitHub Release sendiri; Release dibuat
+manual sekali per versi:
+
+1. Push ke `main`, tunggu workflow **Build APK** hijau di tab Actions.
+2. Unduh artifact **bot-wa-panel-apk-rilis**, ekstrak, ambil file
+   `BotWA-v2.0.0.apk` (sesuai versi di `pubspec.yaml`).
+3. Di repo GitHub buka **Releases → Draft a new release**.
+4. Isi tag `v2.0.0` (pola `v<versi>`, sama dengan versi pubspec
+   tanpa `+build`), judul bebas, lalu unggah file
+   `BotWA-v2.0.0.apk` sebagai asset — **nama file jangan diubah**.
+5. Klik **Publish release**. Setelah itu aplikasi versi lama bisa
+   menemukan, mengunduh, dan memasang update ini dari dalam aplikasi.
+
+Catatan signing: APK ditandatangani kunci tanda tangan tetap
+(`signing/debug.keystore.b64`, dipasang workflow sebagai signing
+config `fixed`), jadi versi baru bisa diinstall menimpa versi lama
+tanpa uninstall — syarat wajib agar update dalam aplikasi mulus.
 Data bot (prompt, knowledge base, sesi WhatsApp) tersimpan di Termux,
-bukan di APK, jadi uninstall APK tidak menghapus data bot.
-
-<!-- build ulang v1.9.0 sesudah rate limit Maven -->
+bukan di APK, jadi mengganti APK tidak menghapus data bot.

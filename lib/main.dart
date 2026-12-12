@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -15,8 +16,8 @@ const Color hijauWa = Color(0xFF128C7E);
 const Color hijauTerang = Color(0xFF0B9B4D);
 const Color hijauGelap = Color(0xFF056B3A);
 const String alamatDefault = 'http://127.0.0.1:3030';
-const String versiAplikasi = '1.9.1';
-const int buildAplikasi = 12;
+const String versiAplikasi = '2.0.0';
+const int buildAplikasi = 13;
 const String pesanManagerMati =
     'Bot Manager belum berjalan. Ketuk ikon Pemeriksaan Awal di Beranda '
     'lalu Aktifkan Sekarang, atau buka Termux dan jalankan: '
@@ -1599,6 +1600,13 @@ class _BerandaPageState extends State<BerandaPage> {
                     latar: const Color(0xFFE8EAF6),
                     judul: 'Statistik',
                     onTap: () => _buka(const StatistikPage()),
+                  ),
+                  _MenuKartu(
+                    ikon: Icons.inventory_2_outlined,
+                    warna: const Color(0xFF00838F),
+                    latar: const Color(0xFFE0F7FA),
+                    judul: 'Paket Contoh',
+                    onTap: () => _buka(const PaketContohPage()),
                   ),
                   _MenuKartu(
                     ikon: Icons.settings,
@@ -3814,6 +3822,13 @@ class _PengaturanPageState extends State<PengaturanPage> {
   bool _cekVersiProses = false;
   String? _hasilCekVersi;
   bool _versiBaruAda = false;
+  String? _versiBaru;
+  bool _unduhProses = false;
+  double? _progresUnduh;
+  bool _warmupAktif = true;
+  bool _jamBlastAktif = true;
+  TimeOfDay _jamBlastMulai = const TimeOfDay(hour: 8, minute: 0);
+  TimeOfDay _jamBlastSelesai = const TimeOfDay(hour: 20, minute: 0);
 
   @override
   void initState() {
@@ -3860,6 +3875,10 @@ class _PengaturanPageState extends State<PengaturanPage> {
         _jamLayananAktif = data['serviceHoursEnabled'] == true;
         _jamMulai = _parseJam(data['serviceStart'], _jamMulai);
         _jamSelesai = _parseJam(data['serviceEnd'], _jamSelesai);
+        _warmupAktif = data['warmupEnabled'] != false;
+        _jamBlastAktif = data['blastActiveEnabled'] != false;
+        _jamBlastMulai = _parseJam(data['blastStart'], _jamBlastMulai);
+        _jamBlastSelesai = _parseJam(data['blastEnd'], _jamBlastSelesai);
         _pesanLuarJam.text = (data['serviceMessage'] ??
                 'Terima kasih sudah menghubungi kami. Saat ini di luar '
                     'jam layanan, pesan Anda akan kami balas pada jam '
@@ -3911,6 +3930,10 @@ class _PengaturanPageState extends State<PengaturanPage> {
         'serviceStart': _formatJam(_jamMulai),
         'serviceEnd': _formatJam(_jamSelesai),
         'serviceMessage': _pesanLuarJam.text.trim(),
+        'warmupEnabled': _warmupAktif,
+        'blastActiveEnabled': _jamBlastAktif,
+        'blastStart': _formatJam(_jamBlastMulai),
+        'blastEnd': _formatJam(_jamBlastSelesai),
       };
       if (_apiKey.text.trim().isNotEmpty) {
         body['apiKey'] = _apiKey.text.trim();
@@ -4192,10 +4215,11 @@ class _PengaturanPageState extends State<PengaturanPage> {
       if (!mounted) return;
       setState(() {
         _versiBaruAda = lebihBaru;
+        _versiBaru = lebihBaru ? versiJauh : null;
         _hasilCekVersi = lebihBaru
             ? 'Ada versi baru: $versiJauh+$buildJauh '
                 '(terpasang $versiAplikasi+$buildAplikasi). '
-                'Unduh APK terbaru dari halaman build GitHub.'
+                'Ketuk Update Sekarang, APK diunduh di dalam aplikasi.'
             : 'Sudah versi terbaru ($versiAplikasi+$buildAplikasi).';
       });
     } catch (e) {
@@ -4207,6 +4231,89 @@ class _PengaturanPageState extends State<PengaturanPage> {
       });
     } finally {
       if (mounted) setState(() => _cekVersiProses = false);
+    }
+  }
+
+  /// Unduh APK rilis GitHub di dalam aplikasi lalu buka installer.
+  Future<void> _updateSekarang() async {
+    final versi = _versiBaru;
+    if (versi == null || _unduhProses) return;
+    setState(() {
+      _unduhProses = true;
+      _progresUnduh = null;
+    });
+    final url = 'https://github.com/takterbatas/bot-wa-panel/'
+        'releases/download/v$versi/BotWA-v$versi.apk';
+    try {
+      final client = http.Client();
+      final req = http.Request('GET', Uri.parse(url));
+      final res = await client.send(req).timeout(
+            const Duration(seconds: 30),
+          );
+      if (res.statusCode == 404) {
+        throw Exception(
+          'File update v$versi belum tersedia di GitHub Release. '
+          'Coba lagi nanti.',
+        );
+      }
+      if (res.statusCode != 200) {
+        throw Exception('Unduhan gagal (HTTP ${res.statusCode}).');
+      }
+      final total = res.contentLength ?? 0;
+      final bytes = <int>[];
+      await for (final potong in res.stream) {
+        bytes.addAll(potong);
+        if (mounted && total > 0) {
+          setState(() => _progresUnduh = bytes.length / total);
+        }
+      }
+      client.close();
+      if (bytes.length < 5 * 1024 * 1024 ||
+          (total > 0 && bytes.length != total)) {
+        throw Exception(
+          'Unduhan tidak lengkap (${bytes.length} byte). Coba lagi.',
+        );
+      }
+      const kanal = MethodChannel('bot_wa_panel/termux');
+      final folder = await kanal.invokeMethod<String>('folderUnduhan');
+      if (folder == null || folder.isEmpty) {
+        throw Exception('Folder unduhan tidak tersedia di HP ini.');
+      }
+      final berkas = File('$folder/BotWA-v$versi.apk');
+      await berkas.writeAsBytes(bytes, flush: true);
+      if (await berkas.length() != bytes.length) {
+        throw Exception('File update rusak saat disimpan. Coba lagi.');
+      }
+      final hasil = await kanal.invokeMethod<String>(
+        'pasangApk',
+        {'path': berkas.path},
+      );
+      if (!mounted) return;
+      if (hasil == 'izin') {
+        tampilPesan(
+          context,
+          'Izinkan "Install aplikasi tidak dikenal" untuk Bot WA '
+          'Panel, lalu ketuk Update Sekarang lagi.',
+        );
+      } else if (hasil == 'ok') {
+        tampilPesan(context, 'Ketuk Install untuk memasang versi baru.');
+      } else {
+        tampilPesan(context, 'Gagal membuka installer: $hasil');
+      }
+    } catch (e) {
+      if (mounted) {
+        tampilPesan(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _unduhProses = false;
+          _progresUnduh = null;
+        });
+      }
     }
   }
 
@@ -4436,6 +4543,70 @@ class _PengaturanPageState extends State<PengaturanPage> {
                     _menyimpan ? 'Menyimpan...' : 'Simpan Pengaturan',
                   ),
                 ),
+                _judulBagian(Icons.shield_outlined, 'Anti-Banned Blast'),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Warm-up otomatis'),
+                  subtitle: const Text(
+                    'Batas kirim harian naik bertahap: hari 1-3 maks 20, '
+                    '4-7 maks 50, 8-14 maks 100, sesudahnya batas Anda. '
+                    'Melindungi nomor baru dari banned.',
+                  ),
+                  value: _warmupAktif,
+                  onChanged: (v) => setState(() => _warmupAktif = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Jam aktif blast'),
+                  subtitle: const Text(
+                    'Blast hanya terkirim pada jam wajar. Di luar jam '
+                    'ini antrean menunggu dan lanjut otomatis.',
+                  ),
+                  value: _jamBlastAktif,
+                  onChanged: (v) => setState(() => _jamBlastAktif = v),
+                ),
+                if (_jamBlastAktif)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final t = await showTimePicker(
+                              context: context,
+                              initialTime: _jamBlastMulai,
+                            );
+                            if (t != null) {
+                              setState(() => _jamBlastMulai = t);
+                            }
+                          },
+                          icon: const Icon(Icons.schedule),
+                          label: Text('Mulai ${_formatJam(_jamBlastMulai)}'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final t = await showTimePicker(
+                              context: context,
+                              initialTime: _jamBlastSelesai,
+                            );
+                            if (t != null) {
+                              setState(() => _jamBlastSelesai = t);
+                            }
+                          },
+                          icon: const Icon(Icons.schedule),
+                          label:
+                              Text('Selesai ${_formatJam(_jamBlastSelesai)}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                const Text(
+                  'Perubahan anti-banned tersimpan bersama tombol '
+                  'Simpan Pengaturan di atas.',
+                  style: TextStyle(fontSize: 13),
+                ),
                 _judulBagian(Icons.notifications_outlined, 'Notifikasi'),
                 const Text(
                   'Aplikasi memberi notifikasi bila WhatsApp terputus, '
@@ -4583,24 +4754,26 @@ class _PengaturanPageState extends State<PengaturanPage> {
                 if (_versiBaruAda) ...[
                   const SizedBox(height: 10),
                   FilledButton.icon(
-                    onPressed: () async {
-                      final berhasil = await launchUrl(
-                        Uri.parse(
-                          'https://github.com/takterbatas/'
-                          'bot-wa-panel/actions',
-                        ),
-                        mode: LaunchMode.externalApplication,
-                      );
-                      if (!berhasil && context.mounted) {
-                        tampilPesan(
-                          context,
-                          'Tidak bisa membuka halaman build',
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('Buka Halaman Build'),
+                    onPressed: _unduhProses ? null : _updateSekarang,
+                    icon: const Icon(Icons.system_update_alt),
+                    label: Text(
+                      _unduhProses
+                          ? 'Mengunduh update...'
+                          : 'Update Sekarang ke v$_versiBaru',
+                    ),
                   ),
+                  if (_unduhProses) ...[
+                    const SizedBox(height: 10),
+                    LinearProgressIndicator(value: _progresUnduh),
+                    const SizedBox(height: 6),
+                    Text(
+                      _progresUnduh == null
+                          ? 'Menyiapkan unduhan...'
+                          : 'Terunduh '
+                              '${(_progresUnduh! * 100).toStringAsFixed(0)}%',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
                 ],
               ],
             ),
@@ -4611,6 +4784,269 @@ class _PengaturanPageState extends State<PengaturanPage> {
 // ---------------------------------------------------------------------------
 // Panduan Instalasi untuk pengguna awam + Menu & Kata Kunci
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Paket Contoh per bidang: isi awal prompt + menu + knowledge siap pakai.
+// ---------------------------------------------------------------------------
+
+class _PaketContoh {
+  final String nama;
+  final String ringkas;
+  final IconData ikon;
+  final Color warna;
+  final String prompt;
+  final String menu;
+  final String knowledge;
+  const _PaketContoh({
+    required this.nama,
+    required this.ringkas,
+    required this.ikon,
+    required this.warna,
+    required this.prompt,
+    required this.menu,
+    required this.knowledge,
+  });
+}
+
+const List<_PaketContoh> _daftarPaket = [
+  _PaketContoh(
+    nama: 'Sekolah',
+    ringkas: 'PPDB, biaya, syarat, jadwal, ekstrakurikuler',
+    ikon: Icons.school,
+    warna: Color(0xFF1565C0),
+    prompt: r'''Anda adalah admin layanan informasi [GANTI: nama sekolah] yang ramah dan sopan. Jawab singkat, jelas, dalam Bahasa Indonesia, hanya berdasarkan base knowledge. Bila informasi tidak ada, katakan jujur belum ada informasinya dan arahkan menghubungi tata usaha di [GANTI: nomor TU]. Sapa penanya dengan hangat, jangan mengarang biaya, tanggal, atau syarat. Bila ditanya di luar urusan sekolah, arahkan kembali dengan sopan.''',
+    menu: r'''menu = *Menu Informasi Sekolah*\n1. Pendaftaran\n2. Biaya\n3. Syarat\n4. Jadwal\n5. Ekstrakurikuler\n6. Alamat\n\nKetik angka atau kata kuncinya, atau tulis pertanyaan bebas.
+1 = *Pendaftaran Peserta Didik Baru*\nPendaftaran dibuka [GANTI: tanggal mulai] sampai [GANTI: tanggal selesai].\nDaftar langsung ke sekolah atau lewat [GANTI: tautan/cara daftar].\nKetik *syarat* untuk berkas yang diperlukan.
+pendaftaran = *Pendaftaran Peserta Didik Baru*\nPendaftaran dibuka [GANTI: tanggal mulai] sampai [GANTI: tanggal selesai].\nKetik *syarat* untuk berkas, *biaya* untuk rincian biaya.
+2 = *Biaya*\n[GANTI: rincian biaya, mis. SPP per bulan, uang gedung, seragam]\nPembayaran melalui [GANTI: cara bayar].
+biaya = *Biaya*\n[GANTI: rincian biaya, mis. SPP per bulan, uang gedung, seragam]\nPembayaran melalui [GANTI: cara bayar].
+3 = *Syarat Pendaftaran*\n- Fotokopi KK dan akta kelahiran\n- Fotokopi KTP orang tua\n- Pas foto [GANTI: ukuran dan jumlah]\n- [GANTI: syarat lain, mis. ijazah/SKHUN untuk jenjang lanjutan]
+syarat = *Syarat Pendaftaran*\n- Fotokopi KK dan akta kelahiran\n- Fotokopi KTP orang tua\n- Pas foto [GANTI: ukuran dan jumlah]
+4 = *Jadwal*\nJam belajar: [GANTI: hari dan jam]\nLibur: [GANTI: hari libur]
+jadwal = *Jadwal*\nJam belajar: [GANTI: hari dan jam]
+5 = *Ekstrakurikuler*\n[GANTI: daftar ekstrakurikuler]
+ekstrakurikuler = *Ekstrakurikuler*\n[GANTI: daftar ekstrakurikuler]
+6 = *Alamat*\n[GANTI: alamat lengkap sekolah]\nTelepon: [GANTI: nomor telepon]
+alamat = *Alamat*\n[GANTI: alamat lengkap sekolah]
+halo = Assalamualaikum, selamat datang di layanan informasi [GANTI: nama sekolah]. Ketik *menu* untuk melihat pilihan informasi.''',
+    knowledge: r'''Nama sekolah: [GANTI: nama sekolah]. Alamat: [GANTI: alamat lengkap]. Telepon tata usaha: [GANTI: nomor]. Jam layanan TU: [GANTI: hari dan jam].
+
+Pendaftaran peserta didik baru dibuka [GANTI: tanggal mulai] sampai [GANTI: tanggal selesai] untuk jenjang [GANTI: jenjang/kelas]. Pendaftaran dilakukan [GANTI: datang langsung/online lewat tautan]. Kuota tahun ini [GANTI: jumlah siswa].
+
+Syarat pendaftaran: fotokopi KK, fotokopi akta kelahiran, fotokopi KTP kedua orang tua, pas foto [GANTI: ukuran/jumlah], dan [GANTI: syarat tambahan]. Berkas diserahkan ke tata usaha pada jam layanan.
+
+Biaya: [GANTI: rincian lengkap, mis. uang pendaftaran, SPP per bulan, uang gedung, seragam, buku]. Pembayaran melalui [GANTI: tunai/transfer ke rekening]. Tersedia keringanan/beasiswa untuk [GANTI: kriteria, bila ada; bila tidak ada hapus kalimat ini].
+
+Jam belajar [GANTI: hari dan jam]. Ekstrakurikuler: [GANTI: daftar]. Fasilitas: [GANTI: perpustakaan, lab, lapangan, musholla, dll].
+
+Pertanyaan tentang nilai, absensi, atau urusan kelas diarahkan ke wali kelas. Pertanyaan yang tidak ada jawabannya di sini diarahkan ke tata usaha.''',
+  ),
+  _PaketContoh(
+    nama: 'Pesantren / Yayasan',
+    ringkas: 'Pendaftaran santri, syahriyah, program, kunjungan',
+    ikon: Icons.mosque,
+    warna: Color(0xFF00695C),
+    prompt: r'''Anda adalah admin layanan informasi [GANTI: nama pesantren/yayasan] yang ramah, sopan, dan menjaga adab. Jawab singkat dan jelas dalam Bahasa Indonesia, hanya berdasarkan base knowledge. Bila informasi tidak ada, katakan jujur belum ada informasinya dan arahkan menghubungi kantor di [GANTI: nomor kantor]. Jangan mengarang biaya, tanggal, atau syarat. Gunakan sapaan yang santun untuk wali santri.''',
+    menu: r'''menu = *Menu Informasi*\n1. Pendaftaran Santri\n2. Syarat\n3. Biaya / Syahriyah\n4. Program & Kegiatan\n5. Kunjungan Wali\n6. Alamat\n\nKetik angka atau kata kuncinya, atau tulis pertanyaan bebas.
+1 = *Pendaftaran Santri Baru*\nDibuka [GANTI: tanggal mulai] sampai [GANTI: tanggal selesai].\nKetik *syarat* untuk berkas yang diperlukan.
+pendaftaran = *Pendaftaran Santri Baru*\nDibuka [GANTI: tanggal mulai] sampai [GANTI: tanggal selesai].\nKetik *syarat* untuk berkas, *biaya* untuk rincian biaya.
+2 = *Syarat Pendaftaran*\n- Fotokopi KK dan akta kelahiran\n- Fotokopi KTP orang tua/wali\n- Pas foto [GANTI: ukuran dan jumlah]\n- [GANTI: syarat lain]
+syarat = *Syarat Pendaftaran*\n- Fotokopi KK dan akta kelahiran\n- Fotokopi KTP orang tua/wali\n- Pas foto [GANTI: ukuran dan jumlah]
+3 = *Biaya / Syahriyah*\n[GANTI: rincian biaya masuk dan syahriyah per bulan, bila boleh diumumkan]\nPembayaran melalui [GANTI: cara bayar].
+biaya = *Biaya / Syahriyah*\n[GANTI: rincian biaya, bila boleh diumumkan]
+syahriyah = *Syahriyah*\n[GANTI: besaran dan cara pembayaran syahriyah]
+4 = *Program & Kegiatan*\n[GANTI: program unggulan, kitab yang dikaji, tahfidz, sekolah formal]
+program = *Program & Kegiatan*\n[GANTI: program unggulan dan kegiatan harian]
+5 = *Kunjungan Wali*\nKunjungan wali setiap [GANTI: hari dan jam].\n[GANTI: aturan kunjungan dan kirim paket]
+kunjungan = *Kunjungan Wali*\nSetiap [GANTI: hari dan jam].
+6 = *Alamat*\n[GANTI: alamat lengkap]\nTelepon kantor: [GANTI: nomor]
+alamat = *Alamat*\n[GANTI: alamat lengkap]
+halo = Assalamualaikum warahmatullahi wabarakatuh, selamat datang di layanan informasi [GANTI: nama pesantren/yayasan]. Ketik *menu* untuk melihat pilihan informasi.''',
+    knowledge: r'''Nama lembaga: [GANTI: nama pesantren/yayasan]. Alamat: [GANTI: alamat lengkap]. Telepon kantor: [GANTI: nomor]. Jam layanan kantor: [GANTI: hari dan jam].
+
+Lembaga yang dikelola: [GANTI: daftar lembaga, mis. pondok putra, pondok putri, MTs, MA, madin].
+
+Pendaftaran santri baru dibuka [GANTI: tanggal mulai] sampai [GANTI: tanggal selesai]. Syarat: fotokopi KK, akta kelahiran, KTP orang tua/wali, pas foto [GANTI: ukuran/jumlah], dan [GANTI: syarat tambahan]. Pendaftaran dilakukan [GANTI: datang langsung/online].
+
+Biaya: [GANTI: biaya masuk dan syahriyah per bulan, hanya bila boleh diumumkan ke publik; bila tidak, tulis bahwa rincian biaya disampaikan langsung oleh kantor]. Pembayaran melalui [GANTI: cara bayar].
+
+Program: [GANTI: program unggulan, pengajian kitab, tahfidz, sekolah formal, ekstrakurikuler]. Kegiatan harian santri: [GANTI: ringkasan jadwal harian].
+
+Kunjungan wali: [GANTI: hari, jam, dan aturan]. Pengiriman paket untuk santri: [GANTI: cara dan alamat paket].
+
+Pertanyaan tentang kondisi santri tertentu diarahkan ke pengurus/wali asuh. Pertanyaan yang tidak ada jawabannya di sini diarahkan ke kantor.''',
+  ),
+  _PaketContoh(
+    nama: 'Toko / UMKM',
+    ringkas: 'Katalog, harga, cara pesan, pengiriman, pembayaran',
+    ikon: Icons.storefront,
+    warna: Color(0xFFE65100),
+    prompt: r'''Anda adalah admin toko [GANTI: nama toko] yang ramah dan membantu. Jawab singkat dan jelas dalam Bahasa Indonesia, hanya berdasarkan base knowledge. Bantu pelanggan memilih produk, jelaskan harga dan cara pesan. Bila stok atau harga tidak ada di knowledge, katakan akan dicekkan ke admin, jangan mengarang. Arahkan pemesanan sesuai cara yang tertulis di knowledge.''',
+    menu: r'''menu = *Menu [GANTI: nama toko]*\n1. Katalog & Harga\n2. Cara Pesan\n3. Pengiriman\n4. Pembayaran\n5. Jam Buka & Alamat\n\nKetik angka atau kata kuncinya, atau tulis pertanyaan bebas.
+1 = *Katalog & Harga*\n[GANTI: daftar produk dan harga]\nHarga bisa berubah, konfirmasi ke admin saat pesan.
+katalog = *Katalog & Harga*\n[GANTI: daftar produk dan harga]
+harga = *Harga*\n[GANTI: daftar harga produk utama]
+2 = *Cara Pesan*\n1. Sebutkan produk dan jumlahnya\n2. Admin konfirmasi stok dan total\n3. Transfer, lalu kirim bukti\n4. Pesanan diproses/dikirim
+pesan = *Cara Pesan*\nSebutkan produk dan jumlahnya di chat ini, admin akan konfirmasi stok dan totalnya.
+order = *Cara Pesan*\nSebutkan produk dan jumlahnya di chat ini, admin akan konfirmasi stok dan totalnya.
+3 = *Pengiriman*\n[GANTI: area pengiriman, kurir, ongkir, estimasi]
+pengiriman = *Pengiriman*\n[GANTI: area, kurir, dan estimasi pengiriman]
+ongkir = *Ongkos Kirim*\n[GANTI: ketentuan ongkir]
+4 = *Pembayaran*\n[GANTI: transfer bank/e-wallet/COD dan nomornya]
+pembayaran = *Pembayaran*\n[GANTI: metode pembayaran yang diterima]
+5 = *Jam Buka & Alamat*\nBuka [GANTI: hari dan jam]\n[GANTI: alamat toko]
+alamat = *Alamat Toko*\n[GANTI: alamat toko]\nBuka [GANTI: hari dan jam]
+halo = Halo, selamat datang di [GANTI: nama toko]. Ketik *menu* untuk katalog dan cara pesan.''',
+    knowledge: r'''Nama toko: [GANTI: nama toko]. Alamat: [GANTI: alamat]. Jam buka: [GANTI: hari dan jam]. Kontak admin: [GANTI: nomor].
+
+Produk dan harga: [GANTI: daftar produk, varian, dan harga satuan/grosir]. Produk terlaris: [GANTI: sebutkan]. Minimum pembelian: [GANTI: bila ada].
+
+Cara pesan: pelanggan menyebutkan produk dan jumlah di WhatsApp, admin konfirmasi stok dan total, pelanggan transfer dan mengirim bukti, pesanan diproses. Pesanan sebelum jam [GANTI: jam] dikirim hari yang sama.
+
+Pengiriman: [GANTI: kurir yang dipakai, area layanan, estimasi, ketentuan ongkir/gratis ongkir]. Bisa ambil di toko pada jam buka.
+
+Pembayaran: [GANTI: bank dan nomor rekening, e-wallet, COD bila ada]. Retur/komplain: [GANTI: ketentuan, mis. barang rusak diganti dengan video unboxing].
+
+Bila ditanya stok real-time atau harga di luar daftar, katakan akan dicekkan ke admin.''',
+  ),
+  _PaketContoh(
+    nama: 'Klinik / Layanan',
+    ringkas: 'Jadwal praktik, layanan, biaya, reservasi',
+    ikon: Icons.local_hospital,
+    warna: Color(0xFFAD1457),
+    prompt: r'''Anda adalah admin layanan informasi [GANTI: nama klinik/layanan] yang ramah dan empatik. Jawab singkat dan jelas dalam Bahasa Indonesia, hanya berdasarkan base knowledge: jadwal, layanan, biaya, dan cara reservasi. Anda BUKAN tenaga medis: jangan memberi diagnosis, resep, atau saran pengobatan. Bila penanya menggambarkan keluhan, sarankan periksa langsung dan bantu arahkan reservasi. Keadaan darurat arahkan ke IGD/119.''',
+    menu: r'''menu = *Menu Informasi*\n1. Jadwal Praktik\n2. Layanan\n3. Biaya\n4. Reservasi\n5. Alamat & Jam Buka\n\nKetik angka atau kata kuncinya, atau tulis pertanyaan bebas.
+1 = *Jadwal Praktik*\n[GANTI: nama dokter/tenaga dan jadwalnya]
+jadwal = *Jadwal Praktik*\n[GANTI: jadwal praktik per dokter/layanan]
+2 = *Layanan*\n[GANTI: daftar layanan yang tersedia]
+layanan = *Layanan*\n[GANTI: daftar layanan]
+3 = *Biaya*\n[GANTI: kisaran biaya konsultasi dan tindakan umum]\nBiaya pasti tergantung pemeriksaan dokter.
+biaya = *Biaya*\n[GANTI: kisaran biaya]
+4 = *Reservasi*\nKirim nama, tanggal, dan layanan yang diinginkan di chat ini.\nAdmin akan konfirmasi jadwalnya.
+reservasi = *Reservasi*\nKirim nama, tanggal, dan layanan yang diinginkan di chat ini.
+daftar = *Reservasi*\nKirim nama, tanggal, dan layanan yang diinginkan di chat ini.
+5 = *Alamat & Jam Buka*\n[GANTI: alamat]\nBuka [GANTI: hari dan jam]
+alamat = *Alamat*\n[GANTI: alamat]\nBuka [GANTI: hari dan jam]
+halo = Halo, selamat datang di layanan informasi [GANTI: nama klinik/layanan]. Ketik *menu* untuk jadwal dan reservasi.''',
+    knowledge: r'''Nama klinik/layanan: [GANTI: nama]. Alamat: [GANTI: alamat lengkap]. Telepon/WA admin: [GANTI: nomor]. Jam buka: [GANTI: hari dan jam].
+
+Layanan yang tersedia: [GANTI: daftar layanan, mis. poli umum, gigi, KIA, laboratorium, fisioterapi]. Fasilitas: [GANTI: apotek, lab, USG, dll].
+
+Jadwal praktik: [GANTI: nama dokter/tenaga, hari, dan jam praktik masing-masing]. Jadwal dapat berubah pada hari libur; konfirmasi ke admin.
+
+Biaya: [GANTI: kisaran biaya konsultasi dan tindakan umum]. Menerima pembayaran [GANTI: tunai, transfer, BPJS/asuransi bila berlaku]. Biaya pasti ditentukan setelah pemeriksaan.
+
+Reservasi: kirim nama pasien, tanggal, dan layanan yang diinginkan lewat WhatsApp; admin mengonfirmasi. Datang 15 menit sebelum jadwal dan bawa [GANTI: KTP/kartu berobat/kartu BPJS].
+
+Bot tidak memberi diagnosis atau resep. Keluhan yang berat/darurat diarahkan ke IGD terdekat atau 119.''',
+  ),
+];
+
+class PaketContohPage extends StatefulWidget {
+  const PaketContohPage({super.key});
+
+  @override
+  State<PaketContohPage> createState() => _PaketContohPageState();
+}
+
+class _PaketContohPageState extends State<PaketContohPage> {
+  bool _proses = false;
+
+  Future<void> _pakai(_PaketContoh paket) async {
+    final yakin = await konfirmasi(
+      context,
+      'Pakai Paket ${paket.nama}?',
+      'Prompt, menu kata kunci, dan knowledge base akan DITIMPA '
+          'dengan contoh paket ${paket.nama}.\n\n'
+          'Bila isi sekarang penting, backup dulu lewat '
+          'Pengaturan > Backup Data Bot > Export Backup.\n\n'
+          'Sesudah terpasang, ganti semua penanda [GANTI: ...] '
+          'dengan data Anda.',
+      'Timpa & Pakai',
+    );
+    if (!yakin || !mounted) return;
+    setState(() => _proses = true);
+    try {
+      await Api.put('/prompt', {'text': paket.prompt});
+      await Api.put('/menu', {'text': paket.menu});
+      await Api.put('/knowledge', {'text': paket.knowledge});
+      if (!mounted) return;
+      tampilPesan(
+        context,
+        'Paket ${paket.nama} terpasang. Ganti penanda [GANTI: ...] '
+        'di Prompt, Menu & Kata Kunci, dan Knowledge Base.',
+      );
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    } finally {
+      if (mounted) setState(() => _proses = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Paket Contoh',
+          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+        ),
+        backgroundColor: hijauTerang,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          const Card(
+            color: Color(0xFFE2F4E6),
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'Pilih bidang Anda, prompt, menu, dan knowledge contoh '
+                'langsung terisi. Tinggal ganti penanda [GANTI: ...] '
+                'dengan data Anda, bot langsung bisa menjawab.',
+                style: TextStyle(fontSize: 14, height: 1.4),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          for (final paket in _daftarPaket) ...[
+            Card(
+              child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                leading: CircleAvatar(
+                  radius: 24,
+                  backgroundColor: paket.warna,
+                  child: Icon(paket.ikon, color: Colors.white, size: 26),
+                ),
+                title: Text(
+                  paket.nama,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Text(paket.ringkas),
+                trailing: FilledButton(
+                  onPressed: _proses ? null : () => _pakai(paket),
+                  child: const Text('Pakai'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (_proses) const Center(child: CircularProgressIndicator()),
+          const Text(
+            'Memakai paket menimpa isi yang ada. Backup dulu bila '
+            'isi sekarang masih diperlukan.',
+            style: TextStyle(fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class PanduanPage extends StatefulWidget {
   const PanduanPage({super.key});
@@ -5188,6 +5624,7 @@ class Kontak {
   final String number;
   final bool optIn;
   final String group;
+  final String label;
 
   Kontak({
     required this.id,
@@ -5195,6 +5632,7 @@ class Kontak {
     required this.number,
     required this.optIn,
     this.group = '',
+    this.label = '',
   });
 
   factory Kontak.fromJson(Map<String, dynamic> json) {
@@ -5204,6 +5642,7 @@ class Kontak {
       number: (json['number'] ?? '').toString(),
       optIn: json['optIn'] == true,
       group: (json['group'] ?? '').toString(),
+      label: (json['label'] ?? '').toString(),
     );
   }
 }
@@ -5232,6 +5671,7 @@ class Kampanye {
   final int pending;
   final String status;
   final String message;
+  final String reason;
 
   Kampanye({
     required this.id,
@@ -5241,6 +5681,7 @@ class Kampanye {
     required this.pending,
     required this.status,
     required this.message,
+    this.reason = '',
   });
 
   factory Kampanye.fromJson(Map<String, dynamic> json) {
@@ -5252,6 +5693,7 @@ class Kampanye {
       pending: (json['pending'] as num?)?.toInt() ?? 0,
       status: (json['status'] ?? '').toString(),
       message: (json['message'] ?? '').toString(),
+      reason: (json['reason'] ?? json['pauseReason'] ?? '').toString(),
     );
   }
 
@@ -5261,6 +5703,10 @@ class Kampanye {
         return 'Berjalan';
       case 'paused':
         return 'Jeda';
+      case 'paused_auto':
+        return 'Dijeda Otomatis';
+      case 'waiting_hours':
+        return 'Menunggu Jam Aktif';
       case 'done':
         return 'Selesai';
       case 'cancelled':
@@ -5270,7 +5716,11 @@ class Kampanye {
     }
   }
 
-  bool get aktif => status == 'running' || status == 'paused';
+  bool get aktif =>
+      status == 'running' ||
+      status == 'paused' ||
+      status == 'paused_auto' ||
+      status == 'waiting_hours';
 }
 
 class Jadwal {
@@ -5382,9 +5832,11 @@ class _KontakTabState extends State<_KontakTab> {
   final _nama = TextEditingController();
   final _nomor = TextEditingController();
   final _grupBaru = TextEditingController();
+  final _labelBaru = TextEditingController();
   final _impor = TextEditingController();
   List<Kontak> _kontak = [];
   String _filterGrup = '';
+  String _filterLabel = '';
   bool _optInBaru = true;
   bool _memuat = true;
   bool _proses = false;
@@ -5401,6 +5853,7 @@ class _KontakTabState extends State<_KontakTab> {
     _nama.dispose();
     _nomor.dispose();
     _grupBaru.dispose();
+    _labelBaru.dispose();
     _impor.dispose();
     super.dispose();
   }
@@ -5436,6 +5889,7 @@ class _KontakTabState extends State<_KontakTab> {
         'number': nomor,
         'optIn': _optInBaru,
         'group': _grupBaru.text.trim(),
+        'label': _labelBaru.text.trim(),
       });
       _nama.clear();
       _nomor.clear();
@@ -5489,6 +5943,7 @@ class _KontakTabState extends State<_KontakTab> {
                     number: k.number,
                     optIn: nilai,
                     group: k.group,
+                    label: k.label,
                   )
                 : k,
           )
@@ -5520,6 +5975,22 @@ class _KontakTabState extends State<_KontakTab> {
     }
   }
 
+  Future<void> _editLabel(Kontak kontak) async {
+    final hasil = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => _EditLabelPage(kontak: kontak),
+      ),
+    );
+    if (hasil == null || !mounted) return;
+    try {
+      await Api.put('/contacts', {'id': kontak.id, 'label': hasil});
+      await _muat();
+      if (mounted) tampilPesan(context, 'Label kontak diperbarui');
+    } catch (e) {
+      if (mounted) tampilPesan(context, pesanManagerMati);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_memuat) {
@@ -5532,11 +6003,24 @@ class _KontakTabState extends State<_KontakTab> {
         .toSet()
         .toList()
       ..sort();
-    final kontakTampil = _filterGrup.isEmpty
+    final daftarLabel = _kontak
+        .map((k) => k.label.trim())
+        .where((l) => l.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    var kontakTampil = _filterGrup.isEmpty
         ? _kontak
         : _filterGrup == '__tanpa_grup__'
             ? _kontak.where((k) => k.group.trim().isEmpty).toList()
             : _kontak.where((k) => k.group.trim() == _filterGrup).toList();
+    if (_filterLabel.isNotEmpty) {
+      kontakTampil = _filterLabel == '__tanpa_label__'
+          ? kontakTampil.where((k) => k.label.trim().isEmpty).toList()
+          : kontakTampil
+              .where((k) => k.label.trim() == _filterLabel)
+              .toList();
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
@@ -5598,6 +6082,16 @@ class _KontakTabState extends State<_KontakTab> {
             labelText: 'Grup (opsional)',
             hintText: 'Contoh: Wali Santri, Alumni, Pelanggan',
             prefixIcon: Icon(Icons.group_outlined),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _labelBaru,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Label (opsional)',
+            hintText: 'Contoh: Sudah Daftar, Follow Up, VIP',
+            prefixIcon: Icon(Icons.label_outline),
           ),
         ),
         SwitchListTile(
@@ -5694,6 +6188,56 @@ class _KontakTabState extends State<_KontakTab> {
           ),
           const SizedBox(height: 12),
         ],
+        if (daftarLabel.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Semua label'),
+                selected: _filterLabel.isEmpty,
+                showCheckmark: false,
+                selectedColor: hijauTerang,
+                labelStyle: TextStyle(
+                  color: _filterLabel.isEmpty
+                      ? Colors.white
+                      : Colors.grey.shade900,
+                  fontWeight: FontWeight.w600,
+                ),
+                onSelected: (_) => setState(() => _filterLabel = ''),
+              ),
+              for (final label in daftarLabel)
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _filterLabel == label,
+                  showCheckmark: false,
+                  selectedColor: hijauTerang,
+                  labelStyle: TextStyle(
+                    color: _filterLabel == label
+                        ? Colors.white
+                        : Colors.grey.shade900,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  onSelected: (_) => setState(() => _filterLabel = label),
+                ),
+              ChoiceChip(
+                label: const Text('Tanpa label'),
+                selected: _filterLabel == '__tanpa_label__',
+                showCheckmark: false,
+                selectedColor: hijauTerang,
+                labelStyle: TextStyle(
+                  color: _filterLabel == '__tanpa_label__'
+                      ? Colors.white
+                      : Colors.grey.shade900,
+                  fontWeight: FontWeight.w600,
+                ),
+                onSelected: (_) =>
+                    setState(() => _filterLabel = '__tanpa_label__'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         if (kontakTampil.isEmpty)
           const Card(
             child: Padding(
@@ -5716,7 +6260,8 @@ class _KontakTabState extends State<_KontakTab> {
               subtitle: Text(
                 '${formatNomor(kontak.number)}\n'
                 '${kontak.optIn ? 'Opt-in' : 'Tidak opt-in'}'
-                '${kontak.group.trim().isEmpty ? '' : ' • Grup: ${kontak.group.trim()}'}',
+                '${kontak.group.trim().isEmpty ? '' : ' • Grup: ${kontak.group.trim()}'}'
+                '${kontak.label.trim().isEmpty ? '' : ' • Label: ${kontak.label.trim()}'}',
               ),
               isThreeLine: true,
               trailing: Row(
@@ -5725,6 +6270,11 @@ class _KontakTabState extends State<_KontakTab> {
                   Switch(
                     value: kontak.optIn,
                     onChanged: (v) => _ubahOptIn(kontak, v),
+                  ),
+                  IconButton(
+                    tooltip: 'Ubah label',
+                    onPressed: () => _editLabel(kontak),
+                    icon: const Icon(Icons.label_outline),
                   ),
                   IconButton(
                     tooltip: 'Hapus kontak',
@@ -5740,6 +6290,90 @@ class _KontakTabState extends State<_KontakTab> {
   }
 }
 
+
+class _EditLabelPage extends StatefulWidget {
+  final Kontak kontak;
+  const _EditLabelPage({required this.kontak});
+
+  @override
+  State<_EditLabelPage> createState() => _EditLabelPageState();
+}
+
+class _EditLabelPageState extends State<_EditLabelPage> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.kontak.label);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nama = widget.kontak.name.isEmpty
+        ? formatNomor(widget.kontak.number)
+        : widget.kontak.name;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'Label Kontak',
+          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+        ),
+        backgroundColor: hijauTerang,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        children: [
+          Text(
+            'Label untuk $nama',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Contoh: Sudah Daftar, Follow Up, VIP. Kontak bisa '
+            'difilter dan di-blast per label. Kosongkan untuk '
+            'menghapus label.',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final contoh in const [
+                'Sudah Daftar',
+                'Follow Up',
+                'VIP',
+                'Baru',
+              ])
+                ActionChip(
+                  label: Text(contoh),
+                  onPressed: () => setState(() => _ctrl.text = contoh),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Label',
+              prefixIcon: Icon(Icons.label_outline),
+            ),
+          ),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+            icon: const Icon(Icons.save),
+            label: const Text('Simpan Label'),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 String normalisasiNomorHp(String mentah) {
   var digit = mentah.replaceAll(RegExp(r'\D'), '');
@@ -6069,6 +6703,8 @@ class _BlastTabState extends State<_BlastTab> {
   Kampanye? _kampanye;
   String _modePenerima = 'semua';
   String _grupTerpilih = '';
+  String _labelTerpilih = '';
+  Map<String, dynamic>? _infoWarmup;
   String _modeLampiran = 'none';
   String? _fileSama;
   List<String> _filePerPenerima = [];
@@ -6125,6 +6761,9 @@ class _BlastTabState extends State<_BlastTab> {
         _batasHarian.text =
             ((settings['blastDailyLimit'] as num?)?.toInt() ?? 100).toString();
         _kampanye = _parseKampanye(blastData);
+        _infoWarmup = blastData['warmup'] is Map<String, dynamic>
+            ? blastData['warmup'] as Map<String, dynamic>
+            : null;
         _error = null;
         _memuat = false;
       });
@@ -6149,6 +6788,9 @@ class _BlastTabState extends State<_BlastTab> {
       if (!mounted) return;
       setState(() {
         _kampanye = _parseKampanye(data);
+        _infoWarmup = data['warmup'] is Map<String, dynamic>
+            ? data['warmup'] as Map<String, dynamic>
+            : _infoWarmup;
         _error = null;
       });
     } catch (e) {
@@ -6170,12 +6812,25 @@ class _BlastTabState extends State<_BlastTab> {
       .where((k) => k.group.trim() == _grupTerpilih)
       .toList();
 
+  List<String> get _daftarLabel => _kontakOptIn
+      .map((k) => k.label.trim())
+      .where((l) => l.isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort();
+
+  List<Kontak> get _kontakLabel => _kontakOptIn
+      .where((k) => k.label.trim() == _labelTerpilih)
+      .toList();
+
   int get _jumlahPenerima {
     switch (_modePenerima) {
       case 'terpilih':
         return _terpilih.length;
       case 'grup':
         return _kontakGrup.length;
+      case 'label':
+        return _kontakLabel.length;
       default:
         return _kontakOptIn.length;
     }
@@ -6359,7 +7014,9 @@ class _BlastTabState extends State<_BlastTab> {
             ? 'Belum ada kontak opt-in'
             : _modePenerima == 'grup'
                 ? 'Pilih grup yang ada kontak opt-in-nya'
-                : 'Pilih minimal satu penerima',
+                : _modePenerima == 'label'
+                    ? 'Pilih label yang ada kontak opt-in-nya'
+                    : 'Pilih minimal satu penerima',
       );
       return;
     }
@@ -6383,10 +7040,13 @@ class _BlastTabState extends State<_BlastTab> {
             ? null
             : _modePenerima == 'grup'
                 ? _kontakGrup.map((k) => k.id).toList()
-                : _terpilih.toList(),
+                : _modePenerima == 'label'
+                    ? _kontakLabel.map((k) => k.id).toList()
+                    : _terpilih.toList(),
         'aiPauseHours': _aiPauseHours,
       };
       if (_modePenerima == 'grup') body['group'] = _grupTerpilih;
+      if (_modePenerima == 'label') body['label'] = _labelTerpilih;
       if (_modeLampiran == 'same') {
         body['attachment'] = {'mode': 'same', 'file': _fileSama};
       } else if (_modeLampiran == 'perContact') {
@@ -6478,6 +7138,21 @@ class _BlastTabState extends State<_BlastTab> {
                 Text('Sisa: ${k.pending}'),
               ],
             ),
+            if (k.reason.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  k.reason,
+                  style: const TextStyle(fontSize: 13, height: 1.4),
+                ),
+              ),
+            ],
             if (k.message.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
@@ -6500,7 +7175,7 @@ class _BlastTabState extends State<_BlastTab> {
                         label: const Text('Jeda'),
                       ),
                     ),
-                  if (k.status == 'paused')
+                  if (k.status == 'paused' || k.status == 'paused_auto')
                     Expanded(
                       child: FilledButton.icon(
                         onPressed:
@@ -6800,9 +7475,14 @@ class _BlastTabState extends State<_BlastTab> {
               label: Text('Per Grup'),
             ),
             ButtonSegment(
+              value: 'label',
+              icon: Icon(Icons.label_outline),
+              label: Text('Label'),
+            ),
+            ButtonSegment(
               value: 'terpilih',
               icon: Icon(Icons.checklist),
-              label: Text('Terpilih'),
+              label: Text('Pilih'),
             ),
           ],
           selected: {_modePenerima},
@@ -6848,13 +7528,55 @@ class _BlastTabState extends State<_BlastTab> {
             ),
           const SizedBox(height: 8),
         ],
+        if (_modePenerima == 'label') ...[
+          if (_daftarLabel.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Belum ada label kontak opt-in. Isi label saat '
+                  'menambah kontak atau ketuk ikon label di tab Kontak.',
+                ),
+              ),
+            )
+          else
+            DropdownButtonFormField<String>(
+              key: ValueKey('label-$_labelTerpilih'),
+              initialValue:
+                  _daftarLabel.contains(_labelTerpilih)
+                      ? _labelTerpilih
+                      : null,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Label penerima',
+                prefixIcon: Icon(Icons.label_outline),
+              ),
+              items: _daftarLabel
+                  .map(
+                    (l) => DropdownMenuItem<String>(
+                      value: l,
+                      child: Text(l, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (nilai) {
+                if (nilai != null) {
+                  setState(() => _labelTerpilih = nilai);
+                }
+              },
+            ),
+          const SizedBox(height: 8),
+        ],
         Text(
           _modePenerima == 'semua'
               ? '${_kontakOptIn.length} kontak opt-in akan menerima pesan.'
               : _modePenerima == 'grup'
                   ? '${_kontakGrup.length} kontak opt-in di grup '
                       '"$_grupTerpilih" akan menerima pesan.'
-                  : '${_terpilih.length} kontak dipilih.',
+                  : _modePenerima == 'label'
+                      ? '${_kontakLabel.length} kontak opt-in berlabel '
+                          '"$_labelTerpilih" akan menerima pesan.'
+                      : '${_terpilih.length} kontak dipilih.',
         ),
         if (_modePenerima == 'terpilih') ...[
           const SizedBox(height: 8),
@@ -6916,6 +7638,20 @@ class _BlastTabState extends State<_BlastTab> {
             ),
           ),
         ),
+        if (_infoWarmup != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _infoWarmup!['enabled'] == true
+                ? 'Warm-up aktif: hari ke-${_infoWarmup!['day'] ?? '-'} '
+                    'sejak blast pertama, batas efektif hari ini '
+                    '${_infoWarmup!['effectiveLimit'] ?? '-'} pesan '
+                    '(batas Anda ${_infoWarmup!['dailyLimit'] ?? '-'}). '
+                    'Atur di Pengaturan > Anti-Banned Blast.'
+                : 'Warm-up dimatikan. Batas harian mengikuti '
+                    'pengaturan Anda.',
+            style: const TextStyle(fontSize: 13, height: 1.4),
+          ),
+        ],
         const SizedBox(height: 12),
         Row(
           children: [
